@@ -190,5 +190,31 @@ When utilizing or automating Anthropic's Claude Code CLI (`claude`):
   .claude.json
   ```
 
+---
+
+# Cloudflare Pages & Wrangler Guidelines for AI Agents
+
+When building, configuring, or deploying web applications to Cloudflare Pages:
+
+## 1. Non-Interactive CLI Automation
+- Always use non-interactive flags when running `wrangler` commands in automated tasks:
+  - Create project: `wrangler pages project create <project-name> --production-branch=main`
+  - Production deploy: `wrangler pages deploy <output-dir> --project-name=<project-name> --branch=main`
+  - Preview deploy: `wrangler pages deploy <output-dir> --project-name=<project-name> --branch=<branch-name>`
+  - Include `--commit-dirty=true` when deploying from a working tree with uncommitted changes.
+- Verify authentication with `wrangler whoami` before deploying.
+
+## 2. Cloudflare MCP Integration
+- When the `cloudflare` MCP server (`https://mcp.cloudflare.com/mcp` via `cloudflare-mcp`) is available, use it to inspect Cloudflare account resources, Pages projects, DNS records, and developer documentation.
+
+## 3. Environment Variables & Secret Safety
+- `wrangler` and `cloudflare-mcp` authenticate automatically using `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the environment.
+- **Security**: Never commit `.wrangler/`, `.dev.vars`, or Cloudflare API tokens to Git. Ensure `.gitignore` includes:
+  ```gitignore
+  .wrangler
+  .dev.vars
+  ```
+
+
 
 

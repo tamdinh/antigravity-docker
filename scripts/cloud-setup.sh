@@ -45,6 +45,7 @@ npm install -g \
   yarn \
   vercel \
   eas-cli \
+  wrangler \
   @dokploy/cli \
   @dokploy/mcp \
   rea-agents \
@@ -87,7 +88,7 @@ else
   echo "    Skipping craft-anything-cli: unsupported architecture ($ARCH)"
 fi
 
-echo "==> [5/7] Installing browserless-mcp wrapper..."
+echo "==> [5/7] Installing MCP wrapper scripts (browserless-mcp, cloudflare-mcp)..."
 cat <<'EOF' > "$HOME/.local/bin/browserless-mcp"
 #!/usr/bin/env bash
 set -e
@@ -109,6 +110,26 @@ EXTRA_HEADERS=()
 exec mcp-remote "$TARGET_URL" "${EXTRA_HEADERS[@]}" "${ARGS[@]}"
 EOF
 chmod +x "$HOME/.local/bin/browserless-mcp"
+
+cat <<'EOF' > "$HOME/.local/bin/cloudflare-mcp"
+#!/usr/bin/env bash
+set -e
+DEFAULT_URL="https://mcp.cloudflare.com/mcp"
+TOKEN="${CLOUDFLARE_API_TOKEN:-}"
+TARGET_URL=""
+ARGS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    http://*|https://*) TARGET_URL="$1"; shift ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+[ -z "$TARGET_URL" ] && TARGET_URL="$DEFAULT_URL"
+EXTRA_HEADERS=()
+[ -n "$TOKEN" ] && EXTRA_HEADERS+=(--header "Authorization: Bearer ${TOKEN}")
+exec mcp-remote "$TARGET_URL" "${EXTRA_HEADERS[@]}" "${ARGS[@]}"
+EOF
+chmod +x "$HOME/.local/bin/cloudflare-mcp"
 
 echo "==> [6/7] Syncing Skills, Rules & MCP config from antigravity-docker..."
 CUSTOM_SRC=""
@@ -145,7 +166,7 @@ if [ -d "$CUSTOM_SRC/rules" ]; then
   done
 fi
 
-# Merge MCP servers (vercel, expo, dokploy, browserless, rea) without overwriting existing ones
+# Merge MCP servers (vercel, expo, dokploy, browserless, cloudflare, rea, craft-anything) without overwriting existing ones
 if [ -f "$CUSTOM_SRC/mcp_config.json" ]; then
   node -e '
 const fs = require("fs");
@@ -172,6 +193,10 @@ fi
 if [ -n "${VERCEL_TOKEN:-}" ]; then
   mkdir -p "$HOME/.vercel"
   printf '{"token":"%s"}\n' "$VERCEL_TOKEN" > "$HOME/.vercel/auth.json"
+fi
+
+if [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then
+  echo "    Cloudflare API token detected (wrangler & cloudflare-mcp ready)."
 fi
 
 echo "==> Setup complete!"

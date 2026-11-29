@@ -16,6 +16,10 @@
       "command": "browserless-mcp",
       "args": ["https://mcp.browserless.io/mcp"]
     },
+    "cloudflare": {
+      "command": "cloudflare-mcp",
+      "args": ["https://mcp.cloudflare.com/mcp"]
+    },
     "rea": {
       "command": "npx",
       "args": ["-y", "rea-agents"]
