@@ -8,9 +8,12 @@ test('Cloudflare Pages & Wrangler Integration', async (t) => {
     const cloudSetupPath = path.join(rootDir, 'scripts', 'cloud-setup.sh');
     const customizationsDir = path.join(rootDir, 'customizations');
 
-    await t.test('scripts/cloud-setup.sh installs wrangler and cloudflare-mcp wrapper', () => {
+    await t.test('scripts/cloud-setup.sh & web profile install wrangler and cloudflare-mcp wrapper', () => {
         const scriptContent = fs.readFileSync(cloudSetupPath, 'utf8');
-        assert.ok(scriptContent.includes('wrangler'), 'cloud-setup.sh must install wrangler CLI');
+        const webProfilePath = path.join(rootDir, 'scripts', 'profiles', 'web.sh');
+        assert.ok(fs.existsSync(webProfilePath), 'scripts/profiles/web.sh must exist');
+        const webProfileContent = fs.readFileSync(webProfilePath, 'utf8');
+        assert.ok(webProfileContent.includes('wrangler'), 'web profile must install wrangler CLI');
         assert.ok(scriptContent.includes('cloudflare-mcp'), 'cloud-setup.sh must install cloudflare-mcp wrapper');
         assert.ok(scriptContent.includes('https://mcp.cloudflare.com/mcp'), 'cloud-setup.sh must point cloudflare-mcp to official Cloudflare MCP URL');
         assert.ok(scriptContent.includes('CLOUDFLARE_API_TOKEN'), 'cloud-setup.sh must reference CLOUDFLARE_API_TOKEN');

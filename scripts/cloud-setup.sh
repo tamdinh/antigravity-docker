@@ -1,17 +1,83 @@
 #!/usr/bin/env bash
 # Antigravity Remote Cloud Environment Setup Script
-# Replicates the full antigravity-docker tooling, skills, rules, and MCP servers
+# Core setup + modular per-project environment profiles (scripts/profiles/*.sh)
+# Replicates antigravity-docker tooling, skills, rules, and MCP servers
 # inside Google Antigravity Cloud without requiring root/sudo privileges.
 
 set -euo pipefail
 
-echo "==> [1/7] Configuring user PATH, env file, and npm prefix (~/.local)..."
+AVAILABLE_PROFILES=("web" "expo" "python" "flutter" "java" "rust")
+DEFAULT_PROFILES="web,expo,python"
+
+REQUESTED_PROFILES=""
+AUTO_DETECT=false
+RUN_ALL=false
+
+usage() {
+  cat <<'EOF'
+Usage: cloud-setup.sh [OPTIONS]
+
+Options:
+  -p, --profiles <list>   Comma-separated profiles to install (e.g. web,flutter)
+      --auto              Auto-detect profiles from files in the current directory
+      --all               Install all available profiles
+      --list              List available profiles and exit
+  -h, --help              Show this help message
+
+Available profiles:
+  web       bun, pnpm, yarn, vercel, wrangler (Cloudflare Pages), dokploy
+  expo      eas-cli for Expo / React Native mobile builds
+  python    uv, poetry, pipenv, virtualenv
+  flutter   Flutter SDK & Dart (rootless in ~/.local/share/flutter)
+  java      SDKMAN + JDK 21 (Temurin), Maven, Gradle
+  rust      rustup, cargo, clippy, rustfmt
+
+Environment variables:
+  CLOUD_PROFILES          Comma-separated default profiles (e.g. CLOUD_PROFILES=web,rust)
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -p|--profiles)
+      REQUESTED_PROFILES="${2:-}"
+      shift 2
+      ;;
+    --profiles=*)
+      REQUESTED_PROFILES="${1#*=}"
+      shift
+      ;;
+    --auto)
+      AUTO_DETECT=true
+      shift
+      ;;
+    --all)
+      RUN_ALL=true
+      shift
+      ;;
+    --list)
+      printf '%s\n' "${AVAILABLE_PROFILES[@]}"
+      exit 0
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+echo "==> [1/6] Configuring user PATH, env file, and npm prefix (~/.local)..."
 mkdir -p "$HOME/.local/bin" "$HOME/.gemini/config/skills" "$HOME/.gemini/config/rules"
 export PATH="$HOME/.local/bin:$PATH"
 
 # Auto-load uploaded env file if present in Antigravity Remote Cloud (/home/antigravity/upload)
 CLOUD_ENV_FILE=""
-for candidate in "/home/antigravity/upload/cloud.env" "/home/antigravity/upload/.env"; do
+for candidate in "/home/antigravity/upload/cloud.env" "/home/antigravity/upload/.env" "./cloud.env" "./.env"; do
   if [ -f "$candidate" ]; then
     CLOUD_ENV_FILE="$candidate"
     break
@@ -38,31 +104,54 @@ done
 
 npm config set prefix "$HOME/.local"
 
-echo "==> [2/7] Installing Node/JS & AI CLI tools..."
+detect_profiles() {
+  local detected=()
+  [ -f "pubspec.yaml" ] && detected+=("flutter")
+  if [ -f "app.json" ] || { [ -f "package.json" ] && grep -q '"expo"' package.json 2>/dev/null; }; then
+    detected+=("expo")
+  fi
+  [ -f "package.json" ] && detected+=("web")
+  if [ -f "pyproject.toml" ] || [ -f "requirements.txt" ] || [ -f "setup.py" ]; then
+    detected+=("python")
+  fi
+  if [ -f "pom.xml" ] || [ -f "build.gradle" ] || [ -f "build.gradle.kts" ]; then
+    detected+=("java")
+  fi
+  [ -f "Cargo.toml" ] && detected+=("rust")
+
+  if [ ${#detected[@]} -eq 0 ]; then
+    echo "$DEFAULT_PROFILES"
+  else
+    local IFS=,
+    echo "${detected[*]}"
+  fi
+}
+
+# Resolve target profiles: CLI flags > CLOUD_PROFILES env > default
+if [ "$RUN_ALL" = true ]; then
+  TARGET_PROFILES_STR="$(IFS=,; echo "${AVAILABLE_PROFILES[*]}")"
+elif [ -n "$REQUESTED_PROFILES" ]; then
+  TARGET_PROFILES_STR="$REQUESTED_PROFILES"
+elif [ "$AUTO_DETECT" = true ]; then
+  TARGET_PROFILES_STR="$(detect_profiles)"
+elif [ -n "${CLOUD_PROFILES:-}" ]; then
+  TARGET_PROFILES_STR="$CLOUD_PROFILES"
+else
+  TARGET_PROFILES_STR="$DEFAULT_PROFILES"
+fi
+
+IFS=',' read -ra SELECTED_PROFILES <<< "$TARGET_PROFILES_STR"
+echo "    Active profiles: ${SELECTED_PROFILES[*]}"
+
+echo "==> [2/6] Installing core AI & MCP CLI tools..."
 npm install -g \
-  bun \
-  pnpm \
-  yarn \
-  vercel \
-  eas-cli \
-  wrangler \
-  @dokploy/cli \
-  @dokploy/mcp \
   rea-agents \
   @anthropic-ai/claude-code \
   mcp-remote \
   skills \
   add-mcp
 
-echo "==> [3/7] Installing Python tooling (uv, poetry, pipenv, virtualenv)..."
-if ! command -v uv >/dev/null 2>&1; then
-  curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" INSTALLER_NO_MODIFY_PATH=1 sh
-fi
-uv tool install poetry || true
-uv tool install pipenv || true
-uv tool install virtualenv || true
-
-echo "==> [4/7] Installing craft-anything-cli..."
+echo "==> [3/6] Installing craft-anything-cli & MCP wrapper scripts..."
 ARCH="$(uname -m)"
 case "$ARCH" in
   x86_64) CA_ARCH="x86_64" ;;
@@ -88,7 +177,6 @@ else
   echo "    Skipping craft-anything-cli: unsupported architecture ($ARCH)"
 fi
 
-echo "==> [5/7] Installing MCP wrapper scripts (browserless-mcp, cloudflare-mcp)..."
 cat <<'EOF' > "$HOME/.local/bin/browserless-mcp"
 #!/usr/bin/env bash
 set -e
@@ -131,11 +219,18 @@ exec mcp-remote "$TARGET_URL" "${EXTRA_HEADERS[@]}" "${ARGS[@]}"
 EOF
 chmod +x "$HOME/.local/bin/cloudflare-mcp"
 
-echo "==> [6/7] Syncing Skills, Rules & MCP config from antigravity-docker..."
+echo "==> [4/6] Syncing Skills, Rules, MCP config & Profile scripts from antigravity-docker..."
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 CUSTOM_SRC=""
+PROFILES_DIR=""
 TMP_REPO=""
-if [ -d "./customizations" ]; then
+
+if [ -d "./customizations" ] && [ -d "./scripts/profiles" ]; then
   CUSTOM_SRC="./customizations"
+  PROFILES_DIR="./scripts/profiles"
+elif [ -n "$SCRIPT_DIR" ] && [ -d "$SCRIPT_DIR/profiles" ] && [ -d "$SCRIPT_DIR/../customizations" ]; then
+  CUSTOM_SRC="$SCRIPT_DIR/../customizations"
+  PROFILES_DIR="$SCRIPT_DIR/profiles"
 else
   TMP_REPO="$(mktemp -d)"
   trap 'rm -rf "$TMP_REPO"' EXIT
@@ -144,8 +239,9 @@ else
     REPO_URL="https://x-access-token:${GH_TOKEN:-${GITHUB_TOKEN}}@github.com/tamdinh/antigravity-docker.git"
   fi
   git clone --depth=1 --filter=blob:none --sparse "$REPO_URL" "$TMP_REPO" >/dev/null 2>&1
-  git -C "$TMP_REPO" sparse-checkout set customizations >/dev/null 2>&1
+  git -C "$TMP_REPO" sparse-checkout set customizations scripts/profiles >/dev/null 2>&1
   CUSTOM_SRC="$TMP_REPO/customizations"
+  PROFILES_DIR="$TMP_REPO/scripts/profiles"
 fi
 
 if [ -d "$CUSTOM_SRC/skills" ]; then
@@ -182,11 +278,23 @@ fs.writeFileSync(dstPath, JSON.stringify(dst, null, 2));
 ' "$CUSTOM_SRC/mcp_config.json" "$HOME/.gemini/config/mcp_config.json"
 fi
 
-echo "==> [7/7] Configuring Git & CLI auth (if env vars are provided)..."
+echo "==> [5/6] Running selected environment profiles (${SELECTED_PROFILES[*]})..."
+for profile in "${SELECTED_PROFILES[@]}"; do
+  profile="$(echo "$profile" | xargs)"
+  [ -z "$profile" ] && continue
+  profile_script="$PROFILES_DIR/${profile}.sh"
+  if [ -f "$profile_script" ]; then
+    bash "$profile_script"
+  else
+    echo "    Warning: Unknown profile '$profile' (not found at $profile_script), skipping." >&2
+  fi
+done
+
+echo "==> [6/6] Configuring Git & CLI auth (if env vars are provided)..."
 [ -n "${GIT_USER_NAME:-}" ] && git config --global user.name "$GIT_USER_NAME"
 [ -n "${GIT_USER_EMAIL:-}" ] && git config --global user.email "$GIT_USER_EMAIL"
 
-if [ -n "${DOKPLOY_URL:-}" ] && [ -n "${DOKPLOY_API_KEY:-}" ]; then
+if [ -n "${DOKPLOY_URL:-}" ] && [ -n "${DOKPLOY_API_KEY:-}" ] && command -v dokploy >/dev/null 2>&1; then
   dokploy auth -u "$DOKPLOY_URL" -t "$DOKPLOY_API_KEY" >/dev/null 2>&1 || true
 fi
 
