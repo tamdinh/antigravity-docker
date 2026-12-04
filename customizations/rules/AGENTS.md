@@ -215,6 +215,24 @@ When building, configuring, or deploying web applications to Cloudflare Pages:
   .dev.vars
   ```
 
+---
+
+# Unity CLI Guidelines for AI Agents
+
+When managing Unity Editors, modules, or Unity projects via the standalone `unity` CLI:
+
+## 1. Non-Interactive & Structured CLI Automation
+- Always use machine-readable and non-interactive flags in automated tasks:
+  - `--format json` and `--no-pager` for listing commands (`unity editors -i --format json --no-pager`, `unity releases --format json --no-pager`).
+  - `--accept-eula --yes` when installing Editors (`unity install lts --accept-eula --yes`).
+  - `--no-cloud` (or `UNITY_NO_CLOUD=1`) when creating local-only projects (`unity projects create MyGame --no-cloud`).
+- Use `unity doctor` for environment diagnostics.
+
+## 2. Authentication & Secret Safety
+- For headless/CI automation, `unity` authenticates automatically via `UNITY_SERVICE_ACCOUNT_ID` and `UNITY_SERVICE_ACCOUNT_SECRET`.
+- **Security**: Never commit Unity service account credentials or license files to Git.
+
+
 
 
 

@@ -75,7 +75,12 @@ The named volumes `antigravity-workspace`, `antigravity-gemini`, and `antigravit
 | `VERCEL_TOKEN` | *(empty)* | Optional Vercel API Token for Vercel CLI deployments. |
 | `VERCEL_ORG_ID` | *(empty)* | *(Optional)* Vercel Team/Organization ID for team-scoped deployments. |
 | `VERCEL_PROJECT_ID` | *(empty)* | *(Optional)* Vercel Project ID to link deployments to a specific project. |
+| `CLOUDFLARE_API_TOKEN` | *(empty)* | *(Optional)* Cloudflare API Token (with **Cloudflare Pages: Edit**) for `wrangler` deployments and `cloudflare-mcp` (`https://mcp.cloudflare.com/mcp`). |
+| `CLOUDFLARE_ACCOUNT_ID` | *(empty)* | *(Optional)* Cloudflare Account ID used by `wrangler` in non-interactive container/CI deployments. |
 | `EXPO_TOKEN` | *(empty)* | *(Optional)* Expo Access Token for EAS Cloud builds, submissions, and OTA updates without interactive login. |
+| `UNITY_SERVICE_ACCOUNT_ID` | *(empty)* | *(Optional)* Unity Service Account Key ID for unattended Unity CLI authentication. |
+| `UNITY_SERVICE_ACCOUNT_SECRET` | *(empty)* | *(Optional)* Unity Service Account Secret Key for unattended Unity CLI authentication. |
+| `CLOUD_PROFILES` | `web,expo,python` | *(Optional)* Comma-separated list of environment profiles for `scripts/cloud-setup.sh` (e.g. `web,flutter,unity`). |
 | `DOKPLOY_URL` | *(empty)* | *(Optional)* Dokploy server URL (e.g. `https://panel.dokploy.com` or `http://<ip>:3000`) for remote server management. |
 | `DOKPLOY_API_KEY` | *(empty)* | *(Optional)* Dokploy API Key for non-interactive Dokploy CLI and Dokploy MCP authentication. |
 | `BROWSERLESS_TOKEN` | *(empty)* | *(Optional)* Browserless API Token for Browserless hosted MCP server (`https://mcp.browserless.io/mcp`). Enables passwordless browser automation without OAuth. |
@@ -410,6 +415,78 @@ The container includes Anthropic's **[Claude Code CLI](https://github.com/anthro
 4. **Packaged Antigravity Skill & Agent Guidelines**:
    - `claude-code`: Located in `~/.gemini/config/skills/claude-code/SKILL.md` for guided multi-agent pairing and CLI execution.
    - Updated `AGENTS.md` rules with non-interactive CLI patterns and workspace safety.
+
+---
+
+## ☁️ Antigravity Remote Cloud Setup (`scripts/cloud-setup.sh`)
+
+When running inside **Google Antigravity Remote Cloud** (without root/sudo privileges), use [scripts/cloud-setup.sh](scripts/cloud-setup.sh) to provision user-space tooling (`~/.local/bin`), MCP wrappers, skills, and rules in seconds.
+
+### Usage
+
+```bash
+# Run with default profiles (web, expo, python)
+bash scripts/cloud-setup.sh
+
+# Install specific project profiles
+bash scripts/cloud-setup.sh --profiles web,flutter
+bash scripts/cloud-setup.sh --profiles unity,rust
+
+# Auto-detect profiles from files in the current workspace
+bash scripts/cloud-setup.sh --auto
+
+# Install all available profiles
+bash scripts/cloud-setup.sh --all
+
+# List available profiles
+bash scripts/cloud-setup.sh --list
+
+# Or run directly via curl
+curl -fsSL https://raw.githubusercontent.com/tamdinh/antigravity-docker/main/scripts/cloud-setup.sh | bash -s -- --profiles web,unity
+```
+
+### Auto-Loaded `cloud.env` & Profile Resolution
+- Automatically loads `/home/antigravity/upload/cloud.env`, `/home/antigravity/upload/.env`, `./cloud.env`, or `./.env` and persists sourcing in `~/.bashrc` and `~/.profile`.
+- Profile priority: CLI flags (`--profiles`, `--auto`, `--all`) $\rightarrow$ `CLOUD_PROFILES` env var $\rightarrow$ default (`web,expo,python`).
+
+### Available Profiles (`scripts/profiles/*.sh`)
+
+| Profile | Auto-Detect Trigger | Tools Installed |
+| :--- | :--- | :--- |
+| `web` | `package.json` | `bun`, `pnpm`, `yarn`, `vercel`, `wrangler`, `@dokploy/cli`, `@dokploy/mcp` |
+| `expo` | `app.json` or `"expo"` in `package.json` | `eas-cli` |
+| `python` | `pyproject.toml`, `requirements.txt`, `setup.py` | `uv`, `poetry`, `pipenv`, `virtualenv` |
+| `flutter` | `pubspec.yaml` | Flutter SDK (`stable`) & Dart (rootless in `~/.local/share/flutter`) |
+| `java` | `pom.xml`, `build.gradle`, `build.gradle.kts` | SDKMAN + Temurin JDK 21, Maven, Gradle |
+| `rust` | `Cargo.toml` | `rustup`, `cargo`, `clippy`, `rustfmt` |
+| `unity` | `ProjectSettings/ProjectVersion.txt` | Unity CLI standalone binary (`~/.local/bin/unity`) |
+
+---
+
+## ⚡ Built-in Cloudflare Pages & Wrangler Integration
+
+The `web` profile and core MCP setup enable the AI agent to build and deploy static sites, SPAs, and web applications directly to **Cloudflare Pages**:
+
+1. **Developer Tools**:
+   - `wrangler`: Official Cloudflare Workers & Pages CLI installed globally via the `web` profile.
+   - `cloudflare-mcp`: Wrapper script in `~/.local/bin/cloudflare-mcp` connecting to Cloudflare's unified MCP server (`https://mcp.cloudflare.com/mcp`) via `mcp-remote`, automatically attaching `Authorization: Bearer $CLOUDFLARE_API_TOKEN` when set.
+2. **Packaged Antigravity Skill & Guidelines**:
+   - `cloudflare-pages-deploy`: Located in `~/.gemini/config/skills/cloudflare-pages-deploy/SKILL.md`. Covers building, creating projects (`wrangler pages project create`), production/preview deployments (`wrangler pages deploy`), and verification.
+   - `AGENTS.md`: Enforces non-interactive `wrangler` flags, `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` usage, and ignoring `.wrangler` / `.dev.vars`.
+
+---
+
+## 🎮 Unity CLI Integration (`unity` profile)
+
+The `unity` profile installs the standalone **[Unity CLI](https://docs.unity.com/en-us/unity-cli/use-unity-cli)** (`unity`) for managing Unity Editors, platform modules, and projects in terminal and CI/agent workflows:
+
+1. **Rootless Installation**:
+   - Installs `~/.local/bin/unity` via `curl -fsSL https://unity.com/install.sh | bash` (and updates via `unity self-update`).
+2. **Headless Authentication**:
+   - Set `UNITY_SERVICE_ACCOUNT_ID` and `UNITY_SERVICE_ACCOUNT_SECRET` in `cloud.env` or `.env` for unattended service account authentication.
+   - Pass `--no-cloud` (or `UNITY_NO_CLOUD=1`) when creating local-only projects.
+3. **Packaged Antigravity Skill & Guidelines**:
+   - `unity-cli`: Located in `~/.gemini/config/skills/unity-cli/SKILL.md`. Guides the agent on `--format json --no-pager`, `--accept-eula --yes`, `unity doctor`, and service account auth.
 
 ---
 

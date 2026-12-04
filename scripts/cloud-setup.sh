@@ -6,7 +6,7 @@
 
 set -euo pipefail
 
-AVAILABLE_PROFILES=("web" "expo" "python" "flutter" "java" "rust")
+AVAILABLE_PROFILES=("web" "expo" "python" "flutter" "java" "rust" "unity")
 DEFAULT_PROFILES="web,expo,python"
 
 REQUESTED_PROFILES=""
@@ -31,6 +31,7 @@ Available profiles:
   flutter   Flutter SDK & Dart (rootless in ~/.local/share/flutter)
   java      SDKMAN + JDK 21 (Temurin), Maven, Gradle
   rust      rustup, cargo, clippy, rustfmt
+  unity     Unity CLI standalone binary (~/.local/bin/unity)
 
 Environment variables:
   CLOUD_PROFILES          Comma-separated default profiles (e.g. CLOUD_PROFILES=web,rust)
@@ -118,6 +119,7 @@ detect_profiles() {
     detected+=("java")
   fi
   [ -f "Cargo.toml" ] && detected+=("rust")
+  [ -f "ProjectSettings/ProjectVersion.txt" ] && detected+=("unity")
 
   if [ ${#detected[@]} -eq 0 ]; then
     echo "$DEFAULT_PROFILES"
