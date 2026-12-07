@@ -94,6 +94,206 @@ if [ -n "$CLOUD_ENV_FILE" ]; then
   set +a
 fi
 
+cat <<'EOF' > "$HOME/.local/bin/load-gcp-secrets"
+#!/usr/bin/env node
+'use strict';
+const fs = require('fs');
+const crypto = require('crypto');
+
+function parseServiceAccount(raw) {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (fs.existsSync(trimmed)) {
+    return JSON.parse(fs.readFileSync(trimmed, 'utf8'));
+  }
+  if (trimmed.startsWith('{')) {
+    return JSON.parse(trimmed);
+  }
+  return JSON.parse(Buffer.from(trimmed, 'base64').toString('utf8'));
+}
+
+function base64url(input) {
+  return Buffer.from(input)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+async function getAccessToken(sa) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = base64url(JSON.stringify({
+    iss: sa.client_email,
+    scope: 'https://www.googleapis.com/auth/cloud-platform',
+    aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600,
+  }));
+  const unsigned = `${header}.${claim}`;
+  const sign = crypto.createSign('RSA-SHA256');
+  sign.update(unsigned);
+  const signature = sign.sign(sa.private_key, 'base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+  const assertion = `${unsigned}.${signature}`;
+
+  const res = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`OAuth token exchange failed (${res.status})`);
+  }
+  const data = await res.json();
+  return data.access_token;
+}
+
+function parsePayloadToEnv(secretShortName, payloadText, out) {
+  const trimmed = payloadText.trim();
+  if (!trimmed) return;
+
+  // 1. JSON object bundle: {"KEY": "VAL", ...}
+  if (trimmed.startsWith('{')) {
+    try {
+      const obj = JSON.parse(trimmed);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        for (const [k, v] of Object.entries(obj)) {
+          if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && v !== null && v !== undefined) {
+            out[k] = String(v);
+          }
+        }
+        return;
+      }
+    } catch {}
+  }
+
+  // 2. .env multi-line or KEY=VALUE format
+  const lines = trimmed.split(/\r?\n/);
+  const envEntries = [];
+  let looksLikeEnv = false;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const cleaned = line.startsWith('export ') ? line.slice(7).trim() : line;
+    const eqIdx = cleaned.indexOf('=');
+    if (eqIdx > 0) {
+      const key = cleaned.slice(0, eqIdx).trim();
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+        looksLikeEnv = true;
+        let val = cleaned.slice(eqIdx + 1).trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+          val = val.slice(1, -1);
+        }
+        envEntries.push([key, val]);
+      }
+    }
+  }
+  if (looksLikeEnv && envEntries.length > 0 && (lines.length > 1 || secretShortName.toLowerCase().includes('env'))) {
+    for (const [k, v] of envEntries) out[k] = v;
+    return;
+  }
+
+  // 3. Single secret value -> export as normalized secret name
+  const envKey = secretShortName.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase();
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(envKey)) {
+    out[envKey] = trimmed;
+  }
+}
+
+async function accessSecret(token, resourceVersionPath) {
+  const url = `https://secretmanager.googleapis.com/v1/${resourceVersionPath}:access`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (!data.payload || !data.payload.data) return null;
+  return Buffer.from(data.payload.data, 'base64').toString('utf8');
+}
+
+async function listAllSecrets(token, projectId) {
+  const secrets = [];
+  let pageToken = '';
+  do {
+    const qs = pageToken ? `?pageToken=${encodeURIComponent(pageToken)}` : '';
+    const url = `https://secretmanager.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/secrets${qs}`;
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) {
+      throw new Error(`Failed to list secrets (${res.status})`);
+    }
+    const data = await res.json();
+    if (Array.isArray(data.secrets)) secrets.push(...data.secrets);
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+  return secrets;
+}
+
+function shellEscape(val) {
+  return `'${String(val).replace(/'/g, "'\\''")}'`;
+}
+
+async function main() {
+  const rawSa = process.env.GCP_SA_KEY;
+  if (!rawSa) process.exit(0);
+
+  const sa = parseServiceAccount(rawSa);
+  if (!sa || !sa.client_email || !sa.private_key) {
+    throw new Error('Invalid GCP_SA_KEY service account JSON');
+  }
+  const projectId = process.env.GCP_PROJECT_ID || sa.project_id;
+  if (!projectId) {
+    throw new Error('Missing GCP_PROJECT_ID and project_id in GCP_SA_KEY');
+  }
+
+  const token = await getAccessToken(sa);
+  const envMap = {};
+  const explicit = process.env.GCP_SECRET_NAME || process.env.GCP_SECRET_NAMES || '';
+
+  if (explicit.trim()) {
+    for (const entry of explicit.split(',').map((s) => s.trim()).filter(Boolean)) {
+      const resource = entry.includes('/versions/')
+        ? entry
+        : entry.startsWith('projects/')
+          ? `${entry}/versions/latest`
+          : `projects/${projectId}/secrets/${entry}/versions/latest`;
+      const shortName = resource.split('/secrets/')[1].split('/')[0];
+      const payload = await accessSecret(token, resource);
+      if (payload !== null) parsePayloadToEnv(shortName, payload, envMap);
+    }
+  } else {
+    const prefix = process.env.GCP_SECRET_PREFIX || '';
+    const secrets = await listAllSecrets(token, projectId);
+    for (const s of secrets) {
+      const shortName = s.name.split('/secrets/')[1];
+      if (prefix && !shortName.startsWith(prefix)) continue;
+      const payload = await accessSecret(token, `${s.name}/versions/latest`);
+      if (payload !== null) parsePayloadToEnv(shortName, payload, envMap);
+    }
+  }
+
+  const keys = Object.keys(envMap);
+  for (const k of keys) {
+    process.stdout.write(`export ${k}=${shellEscape(envMap[k])}\n`);
+  }
+  console.error(`    Loaded ${keys.length} variable(s) from Google Cloud Secret Manager (project: ${projectId}).`);
+}
+
+main().catch((err) => {
+  console.error(`    Warning: Failed to load secrets from Google Cloud Secret Manager: ${err.message}`);
+  process.exit(0);
+});
+EOF
+chmod +x "$HOME/.local/bin/load-gcp-secrets"
+
+if [ -n "${GCP_SA_KEY:-}" ]; then
+  echo "    GCP_SA_KEY detected, fetching secrets from Google Cloud Secret Manager..."
+  eval "$("$HOME/.local/bin/load-gcp-secrets")"
+fi
+
 for rc in "$HOME/.bashrc" "$HOME/.profile"; do
   touch "$rc"
   if ! grep -q '\.local/bin' "$rc"; then
@@ -101,6 +301,9 @@ for rc in "$HOME/.bashrc" "$HOME/.profile"; do
   fi
   if [ -n "$CLOUD_ENV_FILE" ] && ! grep -q "$CLOUD_ENV_FILE" "$rc"; then
     echo "[ -f \"$CLOUD_ENV_FILE\" ] && set -a && source \"$CLOUD_ENV_FILE\" && set +a" >> "$rc"
+  fi
+  if ! grep -q 'load-gcp-secrets' "$rc"; then
+    echo '[ -n "${GCP_SA_KEY:-}" ] && command -v load-gcp-secrets >/dev/null 2>&1 && eval "$(load-gcp-secrets 2>/dev/null)" || true' >> "$rc"
   fi
 done
 

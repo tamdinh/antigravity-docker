@@ -85,6 +85,10 @@ The named volumes `antigravity-workspace`, `antigravity-gemini`, and `antigravit
 | `ADMOB_REFRESH_TOKEN` | *(empty)* | *(Optional)* Google OAuth Refresh Token for headless `admob-mcp` authentication. |
 | `ADMOB_PUBLISHER_ID` | *(empty)* | *(Optional)* Default AdMob Publisher ID (e.g. `pub-1234567890123456`). |
 | `ADMOB_READONLY` | *(empty)* | *(Optional)* Set to `1` to disable all AdMob write tools and run `admob-mcp` in read-only mode. |
+| `GCP_SA_KEY` | *(empty)* | *(Optional)* Google Cloud Service Account JSON (file path, raw JSON, or base64) used by `scripts/cloud-setup.sh` (`load-gcp-secrets`) to pull all tokens/keys from Google Cloud Secret Manager. |
+| `GCP_PROJECT_ID` | *(from `GCP_SA_KEY`)* | *(Optional)* Override GCP Project ID when fetching secrets from Secret Manager. |
+| `GCP_SECRET_NAME` | *(empty — fetch all)* | *(Optional)* Specific secret name(s) or version path(s) (comma-separated) to fetch instead of listing all secrets in the project. |
+| `GCP_SECRET_PREFIX` | *(empty)* | *(Optional)* Filter secret names by prefix when auto-listing all secrets in Secret Manager. |
 | `CLOUD_PROFILES` | `web,expo,python` | *(Optional)* Comma-separated list of environment profiles for `scripts/cloud-setup.sh` (e.g. `web,flutter,unity,admob`). |
 | `DOKPLOY_URL` | *(empty)* | *(Optional)* Dokploy server URL (e.g. `https://panel.dokploy.com` or `http://<ip>:3000`) for remote server management. |
 | `DOKPLOY_API_KEY` | *(empty)* | *(Optional)* Dokploy API Key for non-interactive Dokploy CLI and Dokploy MCP authentication. |
@@ -450,8 +454,9 @@ bash scripts/cloud-setup.sh --list
 curl -fsSL https://raw.githubusercontent.com/tamdinh/antigravity-docker/main/scripts/cloud-setup.sh | bash -s -- --profiles web,unity
 ```
 
-### Auto-Loaded `cloud.env` & Profile Resolution
+### Auto-Loaded `cloud.env`, GCP Secret Manager & Profile Resolution
 - Automatically loads `/home/antigravity/upload/cloud.env`, `/home/antigravity/upload/.env`, `./cloud.env`, or `./.env` and persists sourcing in `~/.bashrc` and `~/.profile`.
+- **Google Cloud Secret Manager (`GCP_SA_KEY`)**: When `GCP_SA_KEY` is set (file path, raw JSON, or base64 Service Account JSON with `roles/secretmanager.secretAccessor`), `scripts/cloud-setup.sh` installs `~/.local/bin/load-gcp-secrets` and automatically pulls all secrets from Secret Manager into the environment (supports single-value secrets, multi-line `.env` secrets, and JSON object bundles) without writing plaintext secrets to disk.
 - Profile priority: CLI flags (`--profiles`, `--auto`, `--all`) $\rightarrow$ `CLOUD_PROFILES` env var $\rightarrow$ default (`web,expo,python`).
 
 ### Available Profiles (`scripts/profiles/*.sh`)
