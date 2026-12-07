@@ -80,7 +80,12 @@ The named volumes `antigravity-workspace`, `antigravity-gemini`, and `antigravit
 | `EXPO_TOKEN` | *(empty)* | *(Optional)* Expo Access Token for EAS Cloud builds, submissions, and OTA updates without interactive login. |
 | `UNITY_SERVICE_ACCOUNT_ID` | *(empty)* | *(Optional)* Unity Service Account Key ID for unattended Unity CLI authentication. |
 | `UNITY_SERVICE_ACCOUNT_SECRET` | *(empty)* | *(Optional)* Unity Service Account Secret Key for unattended Unity CLI authentication. |
-| `CLOUD_PROFILES` | `web,expo,python` | *(Optional)* Comma-separated list of environment profiles for `scripts/cloud-setup.sh` (e.g. `web,flutter,unity`). |
+| `GOOGLE_CLIENT_ID` / `ADMOB_CLIENT_ID` | *(empty)* | *(Optional)* Google OAuth 2.0 Desktop Client ID for `admob-mcp`. |
+| `GOOGLE_CLIENT_SECRET` / `ADMOB_CLIENT_SECRET` | *(empty)* | *(Optional)* Google OAuth 2.0 Desktop Client Secret for `admob-mcp`. |
+| `ADMOB_REFRESH_TOKEN` | *(empty)* | *(Optional)* Google OAuth Refresh Token for headless `admob-mcp` authentication. |
+| `ADMOB_PUBLISHER_ID` | *(empty)* | *(Optional)* Default AdMob Publisher ID (e.g. `pub-1234567890123456`). |
+| `ADMOB_READONLY` | *(empty)* | *(Optional)* Set to `1` to disable all AdMob write tools and run `admob-mcp` in read-only mode. |
+| `CLOUD_PROFILES` | `web,expo,python` | *(Optional)* Comma-separated list of environment profiles for `scripts/cloud-setup.sh` (e.g. `web,flutter,unity,admob`). |
 | `DOKPLOY_URL` | *(empty)* | *(Optional)* Dokploy server URL (e.g. `https://panel.dokploy.com` or `http://<ip>:3000`) for remote server management. |
 | `DOKPLOY_API_KEY` | *(empty)* | *(Optional)* Dokploy API Key for non-interactive Dokploy CLI and Dokploy MCP authentication. |
 | `BROWSERLESS_TOKEN` | *(empty)* | *(Optional)* Browserless API Token for Browserless hosted MCP server (`https://mcp.browserless.io/mcp`). Enables passwordless browser automation without OAuth. |
@@ -460,6 +465,7 @@ curl -fsSL https://raw.githubusercontent.com/tamdinh/antigravity-docker/main/scr
 | `java` | `pom.xml`, `build.gradle`, `build.gradle.kts` | SDKMAN + Temurin JDK 21, Maven, Gradle |
 | `rust` | `Cargo.toml` | `rustup`, `cargo`, `clippy`, `rustfmt` |
 | `unity` | `ProjectSettings/ProjectVersion.txt` | Unity CLI standalone binary (`~/.local/bin/unity`) |
+| `admob` | *(manual / `CLOUD_PROFILES`)* | `admob-mcp` (`jerry2247/admob-mcp`, Full Read/Write AdMob API MCP server) |
 
 ---
 
@@ -487,6 +493,24 @@ The `unity` profile installs the standalone **[Unity CLI](https://docs.unity.com
    - Pass `--no-cloud` (or `UNITY_NO_CLOUD=1`) when creating local-only projects.
 3. **Packaged Antigravity Skill & Guidelines**:
    - `unity-cli`: Located in `~/.gemini/config/skills/unity-cli/SKILL.md`. Guides the agent on `--format json --no-pager`, `--accept-eula --yes`, `unity doctor`, and service account auth.
+
+---
+
+## 💰 Google AdMob MCP Integration (`admob` profile)
+
+The `admob` profile installs **[`jerry2247/admob-mcp`](https://github.com/jerry2247/admob-mcp)** into `~/.local/share/admob-mcp`, creates the `~/.local/bin/admob-mcp` wrapper, and registers `admob` in `~/.gemini/config/mcp_config.json` for full AdMob API management:
+
+1. **Capabilities (Full Read & Write)**:
+   - **Read & Reporting**: List accounts, apps, ad units, ad sources, adapters, ad unit mappings, mediation groups; generate Network, Mediation, and Campaign reports.
+   - **Write (`v1beta`, with `dryRun` + confirmation)**: Create apps, ad units, ad unit mappings, mediation groups (and updates), and A/B experiments. *(Note: Google gates some `v1beta` mediation write endpoints behind account allowlisting.)*
+2. **One-Time OAuth Setup for Headless Cloud**:
+   - In Google Cloud Console, enable **AdMob API** (`admob.googleapis.com`) and create a **Desktop app** OAuth 2.0 Client ID.
+   - Run `node ~/.local/share/admob-mcp/dist/index.js auth` once locally (with `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` exported) to obtain your refresh token from `~/.config/admob-mcp/credentials.json`.
+   - Add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ADMOB_REFRESH_TOKEN`, and optionally `ADMOB_PUBLISHER_ID` to `cloud.env` / `.env`.
+   - To lock down to read-only at any time, set `ADMOB_READONLY=1`.
+3. **Packaged Antigravity Skill & Guidelines**:
+   - `admob`: Located in `~/.gemini/config/skills/admob/SKILL.md`.
+   - `AGENTS.md`: Enforces `dryRun: true` and explicit user confirmation before any write operation.
 
 ---
 

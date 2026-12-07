@@ -232,6 +232,22 @@ When managing Unity Editors, modules, or Unity projects via the standalone `unit
 - For headless/CI automation, `unity` authenticates automatically via `UNITY_SERVICE_ACCOUNT_ID` and `UNITY_SERVICE_ACCOUNT_SECRET`.
 - **Security**: Never commit Unity service account credentials or license files to Git.
 
+---
+
+# Google AdMob & AdMob MCP Guidelines for AI Agents
+
+When querying reports or managing apps, ad units, and mediation via the `admob` MCP server (`admob-mcp`):
+
+## 1. Safe Write Workflow (`dryRun` + Confirmation)
+- Read and reporting tools (`admob_list_*`, `admob_run_*_report`) can run freely.
+- Before executing any write tool (`admob_create_*`, `admob_update_*`, `admob_batch_*`, `admob_stop_*`), **always** run with `dryRun: true` first, show the exact planned change to the user, and obtain explicit confirmation before mutating the live AdMob account.
+- If a `v1beta` mediation write returns `403`, inform the user that Google requires account allowlisting for that endpoint rather than retrying repeatedly.
+
+## 2. Credentials & Secret Safety
+- `admob-mcp` authenticates via `GOOGLE_CLIENT_ID` (or `ADMOB_CLIENT_ID`), `GOOGLE_CLIENT_SECRET` (or `ADMOB_CLIENT_SECRET`), and `ADMOB_REFRESH_TOKEN`.
+- **Security**: Never commit `ADMOB_REFRESH_TOKEN`, OAuth client secrets, or `~/.config/admob-mcp/credentials.json` to Git.
+
+
 
 
 

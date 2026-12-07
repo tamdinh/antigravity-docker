@@ -6,7 +6,7 @@
 
 set -euo pipefail
 
-AVAILABLE_PROFILES=("web" "expo" "python" "flutter" "java" "rust" "unity")
+AVAILABLE_PROFILES=("web" "expo" "python" "flutter" "java" "rust" "unity" "admob")
 DEFAULT_PROFILES="web,expo,python"
 
 REQUESTED_PROFILES=""
@@ -32,6 +32,7 @@ Available profiles:
   java      SDKMAN + JDK 21 (Temurin), Maven, Gradle
   rust      rustup, cargo, clippy, rustfmt
   unity     Unity CLI standalone binary (~/.local/bin/unity)
+  admob     Google AdMob MCP server (jerry2247/admob-mcp, Full Read/Write)
 
 Environment variables:
   CLOUD_PROFILES          Comma-separated default profiles (e.g. CLOUD_PROFILES=web,rust)
