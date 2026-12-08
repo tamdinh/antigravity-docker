@@ -78,8 +78,11 @@ The named volumes `antigravity-workspace`, `antigravity-gemini`, and `antigravit
 | `CLOUDFLARE_API_TOKEN` | *(empty)* | *(Optional)* Cloudflare API Token (with **Cloudflare Pages: Edit**) for `wrangler` deployments and `cloudflare-mcp` (`https://mcp.cloudflare.com/mcp`). |
 | `CLOUDFLARE_ACCOUNT_ID` | *(empty)* | *(Optional)* Cloudflare Account ID used by `wrangler` in non-interactive container/CI deployments. |
 | `EXPO_TOKEN` | *(empty)* | *(Optional)* Expo Access Token for EAS Cloud builds, submissions, and OTA updates without interactive login. |
-| `UNITY_SERVICE_ACCOUNT_ID` | *(empty)* | *(Optional)* Unity Service Account Key ID for unattended Unity CLI authentication. |
-| `UNITY_SERVICE_ACCOUNT_SECRET` | *(empty)* | *(Optional)* Unity Service Account Secret Key for unattended Unity CLI authentication. |
+| `UNITY_SERVICE_ACCOUNT_ID` | *(empty)* | *(Optional)* Unity Service Account Key ID for unattended Unity CLI (`unity`) authentication. |
+| `UNITY_SERVICE_ACCOUNT_SECRET` | *(empty)* | *(Optional)* Unity Service Account Secret Key for unattended Unity CLI (`unity`) authentication. |
+| `UNITY_EMAIL` | *(empty)* | *(Optional)* Unity account email for headless Unity Editor / GameCI license activation. |
+| `UNITY_PASSWORD` | *(empty)* | *(Optional)* Unity account password for headless Unity Editor / GameCI license activation. |
+| `UNITY_LICENSE` | *(empty)* | *(Optional)* Contents of the Unity `.ulf` license file for headless Unity Editor (`-batchmode`) / GameCI builds. |
 | `GOOGLE_CLIENT_ID` / `ADMOB_CLIENT_ID` | *(empty)* | *(Optional)* Google OAuth 2.0 Desktop Client ID for `admob-mcp`. |
 | `GOOGLE_CLIENT_SECRET` / `ADMOB_CLIENT_SECRET` | *(empty)* | *(Optional)* Google OAuth 2.0 Desktop Client Secret for `admob-mcp`. |
 | `ADMOB_REFRESH_TOKEN` | *(empty)* | *(Optional)* Google OAuth Refresh Token for headless `admob-mcp` authentication. |
@@ -456,8 +459,53 @@ curl -fsSL https://raw.githubusercontent.com/tamdinh/antigravity-docker/main/scr
 
 ### Auto-Loaded `cloud.env`, GCP Secret Manager & Profile Resolution
 - Automatically loads `/home/antigravity/upload/cloud.env`, `/home/antigravity/upload/.env`, `./cloud.env`, or `./.env` and persists sourcing in `~/.bashrc` and `~/.profile`.
-- **Google Cloud Secret Manager (`GCP_SA_KEY`)**: When `GCP_SA_KEY` is set (file path, raw JSON, or base64 Service Account JSON with `roles/secretmanager.secretAccessor`), `scripts/cloud-setup.sh` installs `~/.local/bin/load-gcp-secrets` and automatically pulls all secrets from Secret Manager into the environment (supports single-value secrets, multi-line `.env` secrets, and JSON object bundles) without writing plaintext secrets to disk.
+- **Google Cloud Secret Manager (`GCP_SA_KEY`)**: When `GCP_SA_KEY` is set (file path, raw JSON, or base64 Service Account JSON with `roles/secretmanager.secretAccessor`), `scripts/cloud-setup.sh` installs `~/.local/bin/load-gcp-secrets` and automatically pulls all secrets from Secret Manager into the environment (supports single-value secrets, multi-line `.env` secrets, flat JSON, and nested service JSON) without writing plaintext secrets to disk.
 - Profile priority: CLI flags (`--profiles`, `--auto`, `--all`) $\rightarrow$ `CLOUD_PROFILES` env var $\rightarrow$ default (`web,expo,python`).
+
+#### Recommended Secret Manager JSON + `cloud.env` Split
+Keep sensitive tokens in a single **Google Cloud Secret Manager** secret using structured JSON (automatically mapped to environment variables by `load-gcp-secrets`):
+
+```json
+{
+  "github": { "token": "ghp_xxxx" },
+  "vercel": { "token": "vercel_xxxx" },
+  "cloudflare": { "token": "cf_xxxx" },
+  "expo": { "token": "expo_xxxx" },
+  "unity": {
+    "id": "xxxx",
+    "secret": "xxxx",
+    "email": "you@example.com",
+    "password": "xxxx",
+    "license": "<contents-of-Unity_lic.ulf>"
+  },
+  "admob": {
+    "client_id": "xxxx.apps.googleusercontent.com",
+    "client_secret": "GOCSPX-xxxx",
+    "refresh_token": "1//0xxxx",
+    "publisher_id": "pub-xxxx"
+  },
+  "anthropic_api_key": "sk-ant-xxxx",
+  "dokploy_api_key": "dokploy_xxxx",
+  "browserless_token": "xxxx"
+}
+```
+
+> [!NOTE]
+> **Unused or missing keys**: You can either **delete** unused keys (recommended to keep the JSON clean) or leave them as `""` / `null` (`load-gcp-secrets` automatically skips empty and `null` values). Do **not** leave placeholder strings like `"xxxx"` in place, as they will be exported as literal values.
+
+Keep non-sensitive project configuration in `cloud.env` / `.env` so it is easy to edit without updating Secret Manager:
+
+```dotenv
+GCP_SA_KEY=/home/antigravity/upload/gcp-sa.json
+CLOUD_PROFILES=web,expo,python
+GIT_USER_NAME=Tam Dinh
+GIT_USER_EMAIL=tamdinh@gmail.com
+VERCEL_ORG_ID=team_xxxx
+VERCEL_PROJECT_ID=prj_xxxx
+CLOUDFLARE_ACCOUNT_ID=xxxx
+ADMOB_PUBLISHER_ID=pub-xxxx
+DOKPLOY_URL=https://panel.yourdomain.com
+```
 
 ### Available Profiles (`scripts/profiles/*.sh`)
 

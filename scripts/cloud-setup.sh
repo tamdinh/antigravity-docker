@@ -158,14 +158,45 @@ function parsePayloadToEnv(secretShortName, payloadText, out) {
   const trimmed = payloadText.trim();
   if (!trimmed) return;
 
-  // 1. JSON object bundle: {"KEY": "VAL", ...}
+  // 1. JSON object bundle: flat {"KEY": "VAL"} or structured {"github": {"token": "..."}, ...}
   if (trimmed.startsWith('{')) {
     try {
       const obj = JSON.parse(trimmed);
       if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        const nestedMap = {
+          github: { token: 'GH_TOKEN' },
+          vercel: { token: 'VERCEL_TOKEN', org_id: 'VERCEL_ORG_ID', project_id: 'VERCEL_PROJECT_ID' },
+          cloudflare: { token: 'CLOUDFLARE_API_TOKEN', api_token: 'CLOUDFLARE_API_TOKEN', account_id: 'CLOUDFLARE_ACCOUNT_ID' },
+          expo: { token: 'EXPO_TOKEN' },
+          unity: {
+            id: 'UNITY_SERVICE_ACCOUNT_ID',
+            service_account_id: 'UNITY_SERVICE_ACCOUNT_ID',
+            secret: 'UNITY_SERVICE_ACCOUNT_SECRET',
+            service_account_secret: 'UNITY_SERVICE_ACCOUNT_SECRET',
+            email: 'UNITY_EMAIL',
+            password: 'UNITY_PASSWORD',
+            license: 'UNITY_LICENSE',
+          },
+          admob: { client_id: 'GOOGLE_CLIENT_ID', client_secret: 'GOOGLE_CLIENT_SECRET', refresh_token: 'ADMOB_REFRESH_TOKEN', publisher_id: 'ADMOB_PUBLISHER_ID' },
+          dokploy: { url: 'DOKPLOY_URL', api_key: 'DOKPLOY_API_KEY' },
+          browserless: { token: 'BROWSERLESS_TOKEN', api_url: 'BROWSERLESS_API_URL' },
+          anthropic: { api_key: 'ANTHROPIC_API_KEY' },
+        };
         for (const [k, v] of Object.entries(obj)) {
-          if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && v !== null && v !== undefined) {
-            out[k] = String(v);
+          if (v === null || v === undefined || v === '') continue;
+          if (typeof v === 'object' && !Array.isArray(v)) {
+            const groupMap = nestedMap[k.toLowerCase()];
+            for (const [subK, subV] of Object.entries(v)) {
+              if (subV === null || subV === undefined || subV === '') continue;
+              const mapped = groupMap && groupMap[subK.toLowerCase()];
+              const envKey = mapped || `${k}_${subK}`.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase();
+              if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(envKey)) out[envKey] = String(subV);
+            }
+          } else {
+            const envKey = /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && k === k.toUpperCase()
+              ? k
+              : k.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase();
+            if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(envKey)) out[envKey] = String(v);
           }
         }
         return;
