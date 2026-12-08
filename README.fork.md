@@ -476,7 +476,7 @@ Keep sensitive tokens in a single **Google Cloud Secret Manager** secret using s
     "secret": "xxxx",
     "email": "you@example.com",
     "password": "xxxx",
-    "license": "<contents-of-Unity_lic.ulf>"
+    "license": "<base64-of-Unity_lic.ulf>"
   },
   "admob": {
     "client_id": "xxxx.apps.googleusercontent.com",
@@ -491,7 +491,8 @@ Keep sensitive tokens in a single **Google Cloud Secret Manager** secret using s
 ```
 
 > [!NOTE]
-> **Unused or missing keys**: You can either **delete** unused keys (recommended to keep the JSON clean) or leave them as `""` / `null` (`load-gcp-secrets` automatically skips empty and `null` values). Do **not** leave placeholder strings like `"xxxx"` in place, as they will be exported as literal values.
+> - **Unused or missing keys**: You can either **delete** unused keys (recommended to keep the JSON clean) or leave them as `""` / `null` (`load-gcp-secrets` automatically skips empty and `null` values). Do **not** leave placeholder strings like `"xxxx"` in place, as they will be exported as literal values.
+> - **Unity `.ulf` license**: Because Unity license files are multi-line XML, encode them as single-line base64 before pasting into JSON (`base64 -w 0 Unity_lic.ulf` on Linux or `base64 -i Unity_lic.ulf` on macOS). `load-gcp-secrets` automatically detects and decodes base64 XML back to `UNITY_LICENSE`.
 
 Keep non-sensitive project configuration in `cloud.env` / `.env` so it is easy to edit without updating Secret Manager:
 

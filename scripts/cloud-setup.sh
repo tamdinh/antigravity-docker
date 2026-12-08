@@ -176,6 +176,7 @@ function parsePayloadToEnv(secretShortName, payloadText, out) {
             email: 'UNITY_EMAIL',
             password: 'UNITY_PASSWORD',
             license: 'UNITY_LICENSE',
+            license_base64: 'UNITY_LICENSE',
           },
           admob: { client_id: 'GOOGLE_CLIENT_ID', client_secret: 'GOOGLE_CLIENT_SECRET', refresh_token: 'ADMOB_REFRESH_TOKEN', publisher_id: 'ADMOB_PUBLISHER_ID' },
           dokploy: { url: 'DOKPLOY_URL', api_key: 'DOKPLOY_API_KEY' },
@@ -190,7 +191,16 @@ function parsePayloadToEnv(secretShortName, payloadText, out) {
               if (subV === null || subV === undefined || subV === '') continue;
               const mapped = groupMap && groupMap[subK.toLowerCase()];
               const envKey = mapped || `${k}_${subK}`.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase();
-              if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(envKey)) out[envKey] = String(subV);
+              if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(envKey)) {
+                let val = String(subV);
+                if (envKey === 'UNITY_LICENSE' && !val.trimStart().startsWith('<')) {
+                  try {
+                    const decoded = Buffer.from(val.trim(), 'base64').toString('utf8');
+                    if (decoded.trimStart().startsWith('<')) val = decoded;
+                  } catch {}
+                }
+                out[envKey] = val;
+              }
             }
           } else {
             const envKey = /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && k === k.toUpperCase()

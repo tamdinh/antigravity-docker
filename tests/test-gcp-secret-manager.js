@@ -29,6 +29,8 @@ test('GCP Secret Manager (GCP_SA_KEY) Integration in cloud-setup.sh', async (t) 
         assert.ok(content.includes("cloudflare: { token: 'CLOUDFLARE_API_TOKEN'"), 'must map cloudflare.token to CLOUDFLARE_API_TOKEN');
         assert.ok(content.includes("id: 'UNITY_SERVICE_ACCOUNT_ID'"), 'must map unity.id to UNITY_SERVICE_ACCOUNT_ID');
         assert.ok(content.includes("license: 'UNITY_LICENSE'"), 'must map unity.license to UNITY_LICENSE');
+        assert.ok(content.includes("license_base64: 'UNITY_LICENSE'"), 'must map unity.license_base64 to UNITY_LICENSE');
+        assert.ok(content.includes("envKey === 'UNITY_LICENSE'"), 'must auto-decode base64 XML for UNITY_LICENSE');
         assert.ok(content.includes("email: 'UNITY_EMAIL'"), 'must map unity.email to UNITY_EMAIL');
         assert.ok(content.includes("password: 'UNITY_PASSWORD'"), 'must map unity.password to UNITY_PASSWORD');
         assert.ok(content.includes("admob: { client_id: 'GOOGLE_CLIENT_ID'"), 'must map admob.client_id to GOOGLE_CLIENT_ID');
