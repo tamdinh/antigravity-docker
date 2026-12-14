@@ -424,6 +424,32 @@ else
   echo "    Skipping craft-anything-cli: unsupported architecture ($ARCH)"
 fi
 
+case "$ARCH" in
+  x86_64) ZW_TARGET="x86_64-unknown-linux-gnu" ;;
+  aarch64|arm64) ZW_TARGET="aarch64-unknown-linux-gnu" ;;
+  *) ZW_TARGET="" ;;
+esac
+
+if [ -n "$ZW_TARGET" ]; then
+  ZW_TAG="$(curl -fsSL "https://api.github.com/repos/sai2fast/zword/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1 || true)"
+  ZW_TAG="${ZW_TAG:-v0.2.2}"
+  ZW_ARCHIVE="zword-${ZW_TAG}-${ZW_TARGET}.tar.gz"
+  TMP_ZW="$(mktemp -d)"
+  if curl -fsSL "https://github.com/sai2fast/zword/releases/download/${ZW_TAG}/${ZW_ARCHIVE}" -o "${TMP_ZW}/${ZW_ARCHIVE}" && \
+     curl -fsSL "https://github.com/sai2fast/zword/releases/download/${ZW_TAG}/SHA256SUMS" -o "${TMP_ZW}/SHA256SUMS" && \
+     (cd "${TMP_ZW}" && grep "${ZW_ARCHIVE}" SHA256SUMS | sha256sum -c - >/dev/null 2>&1); then
+    tar -xzf "${TMP_ZW}/${ZW_ARCHIVE}" -C "${TMP_ZW}"
+    find "${TMP_ZW}" -type f \( -name "zword" -o -name "zword-mcp" \) -exec cp {} "$HOME/.local/bin/" \;
+    chmod +x "$HOME/.local/bin/zword" "$HOME/.local/bin/zword-mcp"
+    echo "    Installed zword & zword-mcp (${ZW_TAG}) from sai2fast/zword"
+  else
+    echo "    Warning: Failed to download or verify zword (${ZW_TAG}), skipping."
+  fi
+  rm -rf "${TMP_ZW}"
+else
+  echo "    Skipping zword: unsupported architecture ($ARCH)"
+fi
+
 cat <<'EOF' > "$HOME/.local/bin/browserless-mcp"
 #!/usr/bin/env bash
 set -e

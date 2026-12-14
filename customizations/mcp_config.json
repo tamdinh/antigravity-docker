@@ -27,6 +27,10 @@
     "craft-anything": {
       "command": "craft-anything-cli",
       "args": ["mcp"]
+    },
+    "zword": {
+      "command": "zword-mcp",
+      "args": ["--tools", "compact"]
     }
   }
 }

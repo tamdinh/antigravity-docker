@@ -568,6 +568,18 @@ The `admob` profile installs **[`jerry2247/admob-mcp`](https://github.com/jerry2
 
 ---
 
+## 🧬 Zword Static Analysis & Decompilation (`zword` & `zword-mcp`)
+
+Both `Dockerfile.fork` and `scripts/cloud-setup.sh` pre-install **[`sai2fast/zword`](https://github.com/sai2fast/zword)** (`zword` CLI and `zword-mcp` server) from official SHA-256-verified GitHub releases:
+
+1. **Pre-installed Binaries**:
+   - `zword`: Command-line static analysis tool emitting structured JSON on stdout.
+   - `zword-mcp`: Pre-configured in `~/.gemini/config/mcp_config.json` with `--tools compact` for token-efficient decompilation, cross-references (`xrefs`, `callers`, `callees`), emulation, and dynamic tool discovery (`discover_tools` / `invoke_tool`).
+2. **Packaged Antigravity Skill**:
+   - `zword`: Located in `~/.gemini/config/skills/zword/SKILL.md`.
+
+---
+
 ## 🛡️ Privacy & Telemetry Management
 
 By default, `BLOCK_TELEMETRY=true` is enabled to prevent usage telemetry,

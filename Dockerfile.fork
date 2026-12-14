@@ -12,7 +12,24 @@ RUN mkdir -p -m 755 /etc/apt/keyrings && \
     rm -rf /var/lib/apt/lists/* && \
     npm install -g --allow-scripts=@anthropic-ai/claude-code vercel eas-cli @dokploy/cli @dokploy/mcp skills add-mcp mcp-remote rea-agents @anthropic-ai/claude-code && \
     npm cache clean --force && \
-    rm -rf /root/.npm
+    rm -rf /root/.npm && \
+    ARCH="$(uname -m)" && \
+    case "$ARCH" in \
+        x86_64) ZW_TARGET="x86_64-unknown-linux-gnu" ;; \
+        aarch64|arm64) ZW_TARGET="aarch64-unknown-linux-gnu" ;; \
+        *) echo "Unsupported arch for zword: $ARCH" && exit 1 ;; \
+    esac && \
+    ZW_TAG="$(curl -fsSL https://api.github.com/repos/sai2fast/zword/releases/latest 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)" && \
+    ZW_TAG="${ZW_TAG:-v0.2.2}" && \
+    ZW_ARCHIVE="zword-${ZW_TAG}-${ZW_TARGET}.tar.gz" && \
+    TMP_ZW="$(mktemp -d)" && \
+    curl -fsSL "https://github.com/sai2fast/zword/releases/download/${ZW_TAG}/${ZW_ARCHIVE}" -o "${TMP_ZW}/${ZW_ARCHIVE}" && \
+    curl -fsSL "https://github.com/sai2fast/zword/releases/download/${ZW_TAG}/SHA256SUMS" -o "${TMP_ZW}/SHA256SUMS" && \
+    (cd "${TMP_ZW}" && grep "${ZW_ARCHIVE}" SHA256SUMS | sha256sum -c -) && \
+    tar -xzf "${TMP_ZW}/${ZW_ARCHIVE}" -C "${TMP_ZW}" && \
+    find "${TMP_ZW}" -type f \( -name "zword" -o -name "zword-mcp" \) -exec cp {} /usr/local/bin/ \; && \
+    chmod +x /usr/local/bin/zword /usr/local/bin/zword-mcp && \
+    rm -rf "${TMP_ZW}"
 
 COPY proxy/ /usr/local/bin/
 COPY proxy/custom.css /usr/local/bin/custom.css
