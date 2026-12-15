@@ -247,6 +247,23 @@ When querying reports or managing apps, ad units, and mediation via the `admob` 
 - `admob-mcp` authenticates via `GOOGLE_CLIENT_ID` (or `ADMOB_CLIENT_ID`), `GOOGLE_CLIENT_SECRET` (or `ADMOB_CLIENT_SECRET`), and `ADMOB_REFRESH_TOKEN`.
 - **Security**: Never commit `ADMOB_REFRESH_TOKEN`, OAuth client secrets, or `~/.config/admob-mcp/credentials.json` to Git.
 
+---
+
+# Zword Static Analysis & Decompilation Guidelines for AI Agents
+
+When performing static binary analysis, decompilation, or reverse engineering with `zword`:
+
+## 1. CLI-First Fallback on Antigravity Remote Cloud
+- Antigravity Remote Agents cloud sessions only mount Marketplace MCP plugins and ignore local `mcp_config.json`.
+- If the `zword` MCP server is not connected in the current session, verify `which zword` and use the `zword` CLI directly (`zword inspect`, `zword find-function`, `zword decompile`, `zword callers`, `zword find-string`, etc.)—every CLI command returns structured JSON on `stdout`. Never claim `zword` cannot be used solely because `zword` MCP is absent.
+
+## 2. Workspace Hygiene
+- Pass `--store /tmp/zword-store` when analyzing binaries inside a Git repository, or add `.zword/` to `.gitignore`, so analysis cache stores are never committed.
+
+## 3. MCP Mode (Docker / Local / Claude Code)
+- When `zword` MCP is connected, use the `compact` catalog (`discover_tools` + `invoke_tool`/`invoke_read_tool` for extended tools, and `compact_evidence: true` on `decompile`).
+
+
 
 
 

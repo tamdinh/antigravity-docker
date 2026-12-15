@@ -575,8 +575,13 @@ Both `Dockerfile.fork` and `scripts/cloud-setup.sh` pre-install **[`sai2fast/zwo
 1. **Pre-installed Binaries**:
    - `zword`: Command-line static analysis tool emitting structured JSON on stdout.
    - `zword-mcp`: Pre-configured in `~/.gemini/config/mcp_config.json` with `--tools compact` for token-efficient decompilation, cross-references (`xrefs`, `callers`, `callees`), emulation, and dynamic tool discovery (`discover_tools` / `invoke_tool`).
-2. **Packaged Antigravity Skill**:
-   - `zword`: Located in `~/.gemini/config/skills/zword/SKILL.md`.
+2. **Antigravity Remote Cloud Fallback**:
+   - Because Antigravity Remote Agents only mount Marketplace MCP plugins (ignoring local stdio `mcp_config.json`), the `zword` skill and `AGENTS.md` rules automatically instruct the agent to invoke the `zword` CLI directly via terminal (using `--store /tmp/zword-store` to keep Git workspaces clean).
+3. **Claude Code CLI MCP & Docker**:
+   - **Claude Code CLI**: `scripts/cloud-setup.sh` registers `zword` in Claude Code user scope (`~/zword/store` and `~/zword/samples`) when `claude` is installed.
+   - **Docker**: `scripts/fork/init.sh` merges `zword` (along with all other servers from `customizations/mcp_config.json`) into existing Docker volumes automatically.
+4. **Packaged Antigravity Skill & Guidelines**:
+   - `zword`: Located in `~/.gemini/config/skills/zword/SKILL.md` and `AGENTS.md`.
 
 ---
 

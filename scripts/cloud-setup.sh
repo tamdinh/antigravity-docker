@@ -535,7 +535,7 @@ if [ -d "$CUSTOM_SRC/rules" ]; then
   done
 fi
 
-# Merge MCP servers (vercel, expo, dokploy, browserless, cloudflare, rea, craft-anything) without overwriting existing ones
+# Merge MCP servers (vercel, expo, dokploy, browserless, cloudflare, rea, craft-anything, zword) without overwriting existing ones
 if [ -f "$CUSTOM_SRC/mcp_config.json" ]; then
   node -e '
 const fs = require("fs");
@@ -578,6 +578,15 @@ fi
 
 if [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then
   echo "    Cloudflare API token detected (wrangler & cloudflare-mcp ready)."
+fi
+
+if command -v claude >/dev/null 2>&1 && [ -x "$HOME/.local/bin/zword-mcp" ]; then
+  mkdir -p "$HOME/zword/store" "$HOME/zword/samples"
+  claude mcp add --scope user zword -- \
+    "$HOME/.local/bin/zword-mcp" \
+    --store "$HOME/zword/store" \
+    --import-root "$HOME/zword/samples" \
+    --tools compact >/dev/null 2>&1 || true
 fi
 
 echo "==> Setup complete!"

@@ -72,18 +72,29 @@ MCP_TARGET="$GEMINI_DIR/config/mcp_config.json"
 if [ ! -f "$MCP_TARGET" ] && [ -f "$CUSTOMIZATIONS_SRC/mcp_config.json" ]; then
     cp "$CUSTOMIZATIONS_SRC/mcp_config.json" "$MCP_TARGET"
 elif [ -f "$MCP_TARGET" ]; then
-    node - "$MCP_TARGET" <<'NODE'
+    node - "$MCP_TARGET" "$CUSTOMIZATIONS_SRC/mcp_config.json" <<'NODE'
 const fs = require('node:fs');
-const path = process.argv[2];
+const targetPath = process.argv[2];
+const srcPath = process.argv[3];
 try {
-    const config = JSON.parse(fs.readFileSync(path, 'utf8'));
+    const config = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
     config.mcpServers ??= {};
+    let srcServers = {};
+    if (srcPath && fs.existsSync(srcPath)) {
+        try {
+            srcServers = JSON.parse(fs.readFileSync(srcPath, 'utf8')).mcpServers || {};
+        } catch {}
+    }
     const defaults = {
         vercel: { command: 'mcp-remote', args: ['https://mcp.vercel.com'] },
         expo: { command: 'npx', args: ['-y', 'expo-mcp-server'] },
         dokploy: { command: 'npx', args: ['-y', '@dokploy/mcp'] },
         browserless: { command: 'browserless-mcp', args: ['https://mcp.browserless.io/mcp'] },
+        cloudflare: { command: 'cloudflare-mcp', args: ['https://mcp.cloudflare.com/mcp'] },
         rea: { command: 'npx', args: ['-y', 'rea-agents'] },
+        'craft-anything': { command: 'craft-anything-cli', args: ['mcp'] },
+        zword: { command: 'zword-mcp', args: ['--tools', 'compact'] },
+        ...srcServers,
     };
     let changed = false;
     for (const [name, server] of Object.entries(defaults)) {
@@ -92,7 +103,7 @@ try {
             changed = true;
         }
     }
-    if (changed) fs.writeFileSync(path, JSON.stringify(config, null, 2));
+    if (changed) fs.writeFileSync(targetPath, JSON.stringify(config, null, 2));
 } catch (error) {
     console.error(`[Fork customizations] Could not merge MCP config: ${error.message}`);
 }
