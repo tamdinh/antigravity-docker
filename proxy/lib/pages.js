@@ -1293,8 +1293,52 @@ function renderStatusPill(type, label, labelId = '') {
         </div>`;
 }
 
+// Login page for an already connected agent: gateway password only, no Google step.
+function renderConnectedLoginPage(error = '', redirect = '') {
+    const redirectInput = redirect ? `<input type="hidden" name="redirect" value="${redirect.replace(/"/g, '&quot;')}">` : '';
+    const bodyHtml = `
+        <form id="gatewayLoginForm" method="POST" action="/__auth/login">
+            <div id="gatewayPasswordStep">
+                <h2 style="font-size: 15px; margin-bottom: 14px; text-align: left;">Step 1: Gateway password</h2>
+                ${redirectInput}
+                <div class="form-group">
+                    <div class="label-row">
+                        <label for="password">Gateway password</label>
+                    </div>
+                    <div class="input-container">
+                        <svg class="input-icon" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd" />
+                        </svg>
+                        <input type="password" id="password" name="password" required autofocus placeholder="Enter gateway password..." autocomplete="current-password">
+                    </div>
+                </div>
+
+                <button type="submit" id="verifyGatewayPassword" style="width: 100%;">
+                    <span>Continue</span>
+                    <svg class="btn-icon" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd" />
+                    </svg>
+                </button>
+                <p class="subtitle" style="margin-top: 10px;">Agent is connected. You'll open the workspace after signing in.</p>
+            </div>
+        </form>`;
+
+    return renderPageLayout({
+        title: 'Google Antigravity Remote Access',
+        subtitle: 'Enter access password to unlock remote session',
+        statusPill: renderStatusPill('success', 'Gateway Secured'),
+        error,
+        bodyHtml,
+        cardMaxWidth: 420
+    });
+}
+
 // Modern Google Antigravity Dark Theme Login Page HTML
-function renderLoginPage(error = '', redirect = '') {
+function renderLoginPage(error = '', redirect = '', options = {}) {
+    if (options.agentConnected === true) {
+        return renderConnectedLoginPage(error, redirect);
+    }
+
     const statusPill = renderStatusPill('success', 'Gateway Secured');
     const redirectInput = redirect ? `<input type="hidden" name="redirect" value="${redirect.replace(/"/g, '&quot;')}">` : '';
 

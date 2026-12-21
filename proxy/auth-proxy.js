@@ -52,9 +52,11 @@ const {
 } = require('./lib/proxy.js');
 const { defaultManager: modelsManager, maskApiKey } = require('./lib/models-manager.js');
 const { createGoogleLoginManager } = require('./lib/google-login.js');
+const { createAgentStatusManager } = require('./lib/agent-status.js');
 const { getHubBootstrapToken } = require('./lib/hub-bootstrap.js');
 
 const googleLoginManager = createGoogleLoginManager();
+const agentStatus = createAgentStatusManager();
 
 let TranslationProxy;
 try {
@@ -218,12 +220,12 @@ app.all('/__auth/logout', handleLogout);
 app.all('/logout', handleLogout);
 
 // Login GET
-app.get('/__auth/login', (c) => {
+app.get('/__auth/login', async (c) => {
     if (!getAuthPassword() || isAuthenticated(c)) {
         return c.redirect('/', 302);
     }
     const redirectParam = c.req.query('redirect') || '';
-    return c.html(renderLoginPage('', redirectParam), 200);
+    return c.html(await renderLoginPageWithStatus('', redirectParam), 200);
 });
 app.get('/login', (c) => {
     const redirectParam = c.req.query('redirect');
@@ -237,7 +239,7 @@ app.post('/__auth/login', async (c) => {
     const rateCheck = checkRateLimit(clientIp);
 
     if (!rateCheck.allowed) {
-        return c.html(renderLoginPage(rateCheck.message), 429);
+        return c.html(await renderLoginPageWithStatus(rateCheck.message), 429);
     }
 
     let bodyText = '';
@@ -288,9 +290,19 @@ app.post('/__auth/login', async (c) => {
     } else {
         recordFailedAttempt(clientIp);
         const redirectTarget = params.get('redirect') || c.req.query('redirect') || '';
-        return c.html(renderLoginPage('Incorrect password. Please try again.', redirectTarget), 401);
+        return c.html(await renderLoginPageWithStatus('Incorrect password. Please try again.', redirectTarget), 401);
     }
 });
+
+async function renderLoginPageWithStatus(error, redirect) {
+    // Google sign-in is a server-side agent connection, not a per-browser login.
+    // Skip it when the CLI reports an active session; otherwise keep the old flow.
+    let agentConnected = false;
+    try {
+        agentConnected = (await agentStatus.getStatus()) === 'connected';
+    } catch {}
+    return renderLoginPage(error, redirect, { agentConnected });
+}
 
 function isSameOriginRequest(c) {
     const origin = c.req.header('origin');
@@ -407,7 +419,7 @@ app.use('*', async (c, next) => {
             return c.json({ error: 'Unauthorized. Please sign in.' }, 401);
         }
         const rawUrl = c.req.raw.url.replace(/^https?:\/\/[^/]+/, '');
-        return c.html(renderLoginPage('', rawUrl), 200);
+        return c.html(await renderLoginPageWithStatus('', rawUrl), 200);
     }
     return next();
 });

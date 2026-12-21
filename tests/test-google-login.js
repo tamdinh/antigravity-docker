@@ -6,6 +6,36 @@ const vm = require('node:vm');
 const { renderLoginPage } = require('../proxy/lib/pages');
 const { createGoogleLoginManager } = require('../proxy/lib/google-login');
 
+const STATUS_WRAPPER = path.join(__dirname, 'fixtures/agy-status-wrapper.sh');
+
+async function waitForProxy(port) {
+    for (let i = 0; i < 30; i++) {
+        try {
+            const res = await fetch(`http://127.0.0.1:${port}/__auth/login`);
+            if (res.ok) return;
+        } catch {}
+        await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error(`proxy on port ${port} did not start`);
+}
+
+function spawnProxyWithStatus(port, mode) {
+    return spawn(process.execPath, [path.join(__dirname, '../proxy/auth-proxy.js')], {
+        env: {
+            ...process.env,
+            AGY_PORT: String(port),
+            AGY_HUB_PORT: String(49996 + port),
+            AUTH_PASSWORD: 'status-test-password',
+            AGY_CLI_BIN: STATUS_WRAPPER,
+            AGY_STATUS_MODE: mode,
+            PORT_FILE: `/tmp/test_status_port_${port}`,
+            ENABLE_IDE: 'false',
+            ENABLE_TERMINAL: 'false'
+        },
+        stdio: ['ignore', 'ignore', 'ignore']
+    });
+}
+
 test('login page offers a browser-based Google sign-in for Antigravity', () => {
     const html = renderLoginPage('', '/sidecars');
 
@@ -23,6 +53,66 @@ test('login page offers a browser-based Google sign-in for Antigravity', () => {
     const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     assert.equal(inlineScripts.length, 1);
     assert.doesNotThrow(() => new vm.Script(inlineScripts[0][1]));
+});
+
+test('login page skips Google sign-in when the agent is already connected', () => {
+    const html = renderLoginPage('', '/', { agentConnected: true });
+
+    assert.doesNotMatch(html, /Sign in to Antigravity with Google/);
+    assert.doesNotMatch(html, /__auth\/google\/start/);
+    assert.doesNotMatch(html, /__auth\/verify/);
+    assert.match(html, /action="\/__auth\/login"/);
+    assert.match(html, /name="redirect" value="\//);
+    assert.match(html, /Agent is connected/i);
+    assert.match(html, /name="password"/);
+});
+
+test('login page uses the connected variant when the agent status probe succeeds', async (t) => {
+    const proxy = spawnProxyWithStatus(16893, 'connected');
+    t.after(() => proxy.kill('SIGTERM'));
+    await waitForProxy(16893);
+
+    const res = await fetch('http://127.0.0.1:16893/__auth/login');
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.doesNotMatch(html, /Sign in to Antigravity with Google/);
+    assert.match(html, /action="\/__auth\/login"/);
+    assert.match(html, /Agent is connected/i);
+
+    const root = await fetch('http://127.0.0.1:16893/');
+    assert.equal(root.status, 200);
+    const rootHtml = await root.text();
+    assert.doesNotMatch(rootHtml, /Sign in to Antigravity with Google/);
+    assert.match(rootHtml, /Agent is connected/i);
+});
+
+test('login page keeps the Google flow when the agent status probe reports disconnected', async (t) => {
+    const proxy = spawnProxyWithStatus(16894, 'disconnected');
+    t.after(() => proxy.kill('SIGTERM'));
+    await waitForProxy(16894);
+
+    const res = await fetch('http://127.0.0.1:16894/__auth/login');
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.match(html, /Sign in to Antigravity with Google/);
+    assert.match(html, /__auth\/google\/start/);
+    assert.match(html, /__auth\/verify/);
+});
+
+test('connected login page renders the password error without offering Google', async (t) => {
+    const proxy = spawnProxyWithStatus(16895, 'connected');
+    t.after(() => proxy.kill('SIGTERM'));
+    await waitForProxy(16895);
+
+    const res = await fetch('http://127.0.0.1:16895/__auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ password: 'wrong-password', redirect: '/' })
+    });
+    assert.equal(res.status, 401);
+    const html = await res.text();
+    assert.match(html, /Incorrect password/);
+    assert.doesNotMatch(html, /Sign in to Antigravity with Google/);
 });
 
 test('Google login drives the CLI consent flow and removes the gateway password from child env', async (t) => {

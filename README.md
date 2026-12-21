@@ -148,6 +148,8 @@ Open `http://<your-server-ip>:4400`. Enter the gateway `AUTH_PASSWORD` and click
 
 The Antigravity CLI handles the OAuth exchange and stores credentials in the persistent Gemini config volume. Google sign-in does **not** replace the gateway password; both steps are required to open the workspace.
 
+After the first successful connection, the agent credential is shared by the server, so other devices and browsers skip Google sign-in: they only enter the gateway password. The Google step appears again only when the server-side agent connection is missing or expired (for example, the Gemini volume was cleared or the token was revoked).
+
 If you are using an older image that does not support the web flow, use the terminal fallback:
 
 ```bash
