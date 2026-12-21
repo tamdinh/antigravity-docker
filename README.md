@@ -150,6 +150,8 @@ The Antigravity CLI handles the OAuth exchange and stores credentials in the per
 
 After the first successful connection, the agent credential is shared by the server, so other devices and browsers skip Google sign-in: they only enter the gateway password. The Google step appears again only when the server-side agent connection is missing or expired (for example, the Gemini volume was cleared or the token was revoked).
 
+While logged in, open `/agent` to check the agent connection and reconnect it without re-entering the gateway password. Reconnecting replaces the current agent account for this gateway. Gateway sessions are persisted in the Gemini volume (`~/.gemini/gateway-sessions.json`, mode 600), so a container restart no longer logs you out; deleting that file (or the volume) requires the gateway password again.
+
 If you are using an older image that does not support the web flow, use the terminal fallback:
 
 ```bash

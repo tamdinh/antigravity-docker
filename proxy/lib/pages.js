@@ -1333,6 +1333,171 @@ function renderConnectedLoginPage(error = '', redirect = '') {
     });
 }
 
+// Page for an authenticated user to check/reconnect the server-side agent.
+function renderAgentPage(state = 'unknown') {
+    const connected = state === 'connected';
+    const statusPill = connected
+        ? renderStatusPill('success', 'Agent Connected')
+        : renderStatusPill('warning', state === 'disconnected' ? 'Agent Disconnected' : 'Status Unknown');
+    const statusText = connected
+        ? 'The agent is connected to a Google account. You can open the workspace or reconnect it later.'
+        : state === 'disconnected'
+            ? 'The agent is not signed in. Connect it now to open the workspace.'
+            : 'We could not verify the agent status. You can retry or try to connect it anyway.';
+
+    const bodyHtml = `
+        <p id="agentStatus" class="subtitle" style="margin-bottom: 14px; text-align: left;">${statusText}</p>
+
+        <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px;">
+            <button type="button" class="btn-primary" id="openWorkspace" style="width: 100%; justify-content: center;" onclick="window.location.href='/'">
+                <span>Open workspace</span>
+            </button>
+            <button type="button" class="btn-secondary" id="refreshStatus" style="width: 100%; justify-content: center;">Refresh status</button>
+        </div>
+
+        <section id="agentFlow" ${connected ? 'hidden' : ''} aria-labelledby="agentSignInTitle" style="text-align: left;">
+            <h2 id="agentSignInTitle" style="font-size: 15px; margin: 16px 0 6px;">${connected ? 'Reconnect agent' : 'Agent sign-in'}</h2>
+            <p class="subtitle" style="margin-bottom: 12px;">
+                ${connected
+                    ? 'Reconnecting replaces the current agent connection for this gateway.'
+                    : 'Sign in with Google to connect the agent to this gateway.'}
+            </p>
+            <button type="button" id="startAgentLogin" class="btn-secondary" style="width: 100%; justify-content: center; margin-bottom: 12px;">
+                <span>${connected ? 'Reconnect agent' : 'Connect agent'}</span>
+            </button>
+            <div id="agentForm" hidden>
+                <p id="agentMessage" role="status" aria-live="polite" class="subtitle" style="margin-bottom: 10px;"></p>
+                <a id="agentAuthLink" class="json-link" href="#" target="_blank" rel="noopener noreferrer" style="display: block; overflow-wrap: anywhere; margin-bottom: 12px;" hidden>Open Google sign-in</a>
+                <div class="form-group">
+                    <label for="agentCode">Authorization code or callback URL</label>
+                    <input type="text" id="agentCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste code or callback URL" style="margin: 8px 0 12px;">
+                </div>
+                <div style="display: flex; gap: 8px;">
+                    <button type="button" class="btn-primary" id="finishAgentLogin" style="flex: 1;">Complete sign-in</button>
+                    <button type="button" class="btn-secondary" id="cancelAgentLogin">Cancel</button>
+                </div>
+            </div>
+        </section>
+
+        <script>
+        (function () {
+            var activeHandle = null;
+            var form = document.getElementById('agentForm');
+            var startBtn = document.getElementById('startAgentLogin');
+            var refreshBtn = document.getElementById('refreshStatus');
+            var messageEl = document.getElementById('agentMessage');
+            var linkEl = document.getElementById('agentAuthLink');
+            var codeEl = document.getElementById('agentCode');
+            var finishBtn = document.getElementById('finishAgentLogin');
+            var cancelBtn = document.getElementById('cancelAgentLogin');
+
+            function setMessage(text) {
+                if (messageEl) messageEl.textContent = text;
+            }
+
+            function startLogin() {
+                startBtn.disabled = true;
+                setMessage('Starting agent sign-in...');
+                fetch('/__auth/google/start', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}'
+                })
+                    .then(function (res) { return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, data: data }; }); })
+                    .then(function (result) {
+                        if (!result.ok) {
+                            setMessage(result.data.error || 'Could not start agent sign-in.');
+                            startBtn.disabled = false;
+                            return;
+                        }
+                        activeHandle = result.data.handle;
+                        linkEl.href = result.data.authUrl;
+                        linkEl.hidden = false;
+                        form.hidden = false;
+                        setMessage('Google sign-in is ready. Open the link, sign in, then paste the authorization code below. This link expires in ' + (result.data.expiresInSecs || 300) + ' seconds.');
+                        codeEl.focus();
+                    })
+                    .catch(function () {
+                        setMessage('Could not start agent sign-in. Check the server and try again.');
+                        startBtn.disabled = false;
+                    });
+            }
+
+            function finishLogin() {
+                if (!activeHandle) return;
+                var code = codeEl.value.trim();
+                if (!code) {
+                    setMessage('Paste the authorization code or full callback URL first.');
+                    return;
+                }
+                finishBtn.disabled = true;
+                setMessage('Completing sign-in...');
+                fetch('/__auth/google/finish', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ handle: activeHandle, code: code })
+                })
+                    .then(function (res) { return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, data: data }; }); })
+                    .then(function (result) {
+                        if (result.ok && result.data.signedIn) {
+                            setMessage('Agent connected. Opening workspace...');
+                            setTimeout(function () { window.location.href = '/'; }, 500);
+                            return;
+                        }
+                        setMessage(result.data.message || 'Sign-in did not complete. Start again and use a fresh code.');
+                        finishBtn.disabled = false;
+                        startBtn.disabled = false;
+                    })
+                    .catch(function () {
+                        setMessage('Could not complete sign-in. Try again.');
+                        finishBtn.disabled = false;
+                        startBtn.disabled = false;
+                    });
+            }
+
+            function cancelLogin() {
+                var handle = activeHandle;
+                activeHandle = null;
+                form.hidden = true;
+                linkEl.hidden = true;
+                codeEl.value = '';
+                setMessage('');
+                startBtn.disabled = false;
+                if (!handle) return;
+                fetch('/__auth/google/cancel', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ handle: handle })
+                }).catch(function () {});
+            }
+
+            startBtn.addEventListener('click', startLogin);
+            finishBtn.addEventListener('click', finishLogin);
+            cancelBtn.addEventListener('click', cancelLogin);
+            refreshBtn.addEventListener('click', function () {
+                refreshBtn.disabled = true;
+                fetch('/__auth/agent/status', { headers: { Accept: 'application/json' } })
+                    .then(function (res) {
+                        if (res.ok) window.location.reload();
+                        else setMessage('Unable to check agent status.');
+                    })
+                    .catch(function () { setMessage('Unable to check agent status.'); })
+                    .finally(function () { refreshBtn.disabled = false; });
+            });
+        })();
+        </script>
+    `;
+
+    return renderPageLayout({
+        title: 'Agent Connection',
+        subtitle: 'Manage the Antigravity agent connection',
+        statusPill,
+        error: '',
+        bodyHtml,
+        cardMaxWidth: 420
+    });
+}
+
 // Modern Google Antigravity Dark Theme Login Page HTML
 function renderLoginPage(error = '', redirect = '', options = {}) {
     if (options.agentConnected === true) {
@@ -2950,6 +3115,7 @@ module.exports = {
     renderPageLayout,
     renderStatusPill,
     renderLoginPage,
+    renderAgentPage,
     renderStatusPage,
     renderStartingPage,
     renderServiceStartingPage,

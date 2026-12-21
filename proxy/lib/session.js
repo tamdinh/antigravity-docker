@@ -1,10 +1,61 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { getAuthPassword, TRUST_PROXY } = require('./config');
 
 // In-Memory Session Store: Map<sessionToken, { createdAt: number, expiresAt: number }>
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const activeSessions = new Map();
+const SESSION_FILE = process.env.GATEWAY_SESSION_FILE
+    || path.join(process.env.HOME || '/home/developer', '.gemini', 'gateway-sessions.json');
+
+function persistSessions() {
+    const sessions = {};
+    const now = Date.now();
+    for (const [token, session] of activeSessions.entries()) {
+        if (session.expiresAt > now) {
+            sessions[token] = { createdAt: session.createdAt, expiresAt: session.expiresAt };
+        }
+    }
+
+    const temporary = `${SESSION_FILE}.${process.pid}.tmp`;
+    try {
+        fs.mkdirSync(path.dirname(SESSION_FILE), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(temporary, JSON.stringify({ version: 1, sessions }, null, 2), { mode: 0o600 });
+        fs.chmodSync(temporary, 0o600);
+        fs.renameSync(temporary, SESSION_FILE);
+    } catch (error) {
+        console.warn(`[Session] Could not persist sessions: ${error.message}`);
+    }
+}
+
+function loadSessions() {
+    let raw;
+    try {
+        raw = fs.readFileSync(SESSION_FILE, 'utf8');
+    } catch (error) {
+        if (error.code !== 'ENOENT') console.warn(`[Session] Could not read sessions: ${error.message}`);
+        return;
+    }
+
+    try {
+        const data = JSON.parse(raw);
+        const now = Date.now();
+        for (const [token, session] of Object.entries(data?.sessions || {})) {
+            if (session && Number.isFinite(session.expiresAt) && session.expiresAt > now) {
+                activeSessions.set(token, {
+                    createdAt: session.createdAt || now,
+                    expiresAt: session.expiresAt
+                });
+            }
+        }
+    } catch (error) {
+        console.warn(`[Session] Discarding invalid session file: ${error.message}`);
+    }
+}
+
+loadSessions();
 
 // Rate Limiter Store for login attempts: Map<ip, { attempts: number, resetTime: number, lockUntil: number }>
 const loginRateLimiter = new Map();
@@ -114,4 +165,5 @@ module.exports = {
     recordFailedAttempt,
     parseCookiesFromHeader,
     isAuthenticated,
+    persistSessions,
 };

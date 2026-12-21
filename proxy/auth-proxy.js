@@ -30,13 +30,15 @@ const {
     parseCookiesFromHeader,
     checkRateLimit,
     recordFailedAttempt,
-    SESSION_TTL_MS
+    SESSION_TTL_MS,
+    persistSessions,
 } = require('./lib/session.js');
 
 const { safeCompare, readRequestBody, readJsonBody } = require('./lib/security.js');
 const { isFaviconRequest, getFaviconAsset } = require('./lib/favicon.js');
 const {
     renderLoginPage,
+    renderAgentPage,
     renderStatusPage,
     renderStartingPage,
     renderSidecarsPage,
@@ -206,12 +208,33 @@ async function handleStatus(c) {
 app.get('/status', handleStatus);
 app.get('/status/', handleStatus);
 
+app.get('/agent', async (c) => {
+    if (getAuthPassword() && !isAuthenticated(c)) {
+        return c.redirect('/__auth/login?redirect=' + encodeURIComponent('/agent'), 302);
+    }
+    let state = 'unknown';
+    try {
+        state = await agentStatus.getStatus();
+    } catch {}
+    return c.html(renderAgentPage(state), 200, { 'Cache-Control': 'no-cache, no-store, must-revalidate' });
+});
+
+app.get('/__auth/agent/status', async (c) => {
+    if (!isAuthenticated(c)) return c.json({ error: 'Unauthorized' }, 401);
+    let state = 'unknown';
+    try {
+        state = await agentStatus.getStatus();
+    } catch {}
+    return c.json({ state, connected: state === 'connected' }, 200, { 'Cache-Control': 'no-store' });
+});
+
 // Logout (GET & POST)
 function handleLogout(c) {
     const cookieHeader = c.req.header('cookie');
     const cookies = parseCookiesFromHeader(cookieHeader);
     if (cookies['antigravity_session']) {
         activeSessions.delete(cookies['antigravity_session']);
+        persistSessions();
     }
     c.header('Set-Cookie', 'antigravity_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax');
     return c.redirect(getAuthPassword() ? '/__auth/login' : '/', 302);
@@ -265,6 +288,7 @@ app.post('/__auth/login', async (c) => {
             createdAt: now,
             expiresAt: now + SESSION_TTL_MS
         });
+        persistSessions();
 
         const isHttps = c.req.header('x-forwarded-proto') === 'https';
         const secureFlag = isHttps ? '; Secure' : '';
@@ -335,6 +359,12 @@ function validateGoogleLoginRequest(c, password) {
     return null;
 }
 
+function authorizeGoogleRequest(c, password) {
+    // A logged-in browser can reconnect the agent without re-entering the password.
+    if (isAuthenticated(c)) return null;
+    return validateGoogleLoginRequest(c, password);
+}
+
 async function readGoogleLoginBody(c) {
     if (!c.req.header('content-type')?.toLowerCase().includes('application/json')) {
         return { error: c.json({ error: 'Content-Type must be application/json.' }, 415) };
@@ -373,7 +403,7 @@ app.post('/__auth/google/start', async (c) => {
     if (originError) return originError;
     const parsed = await readGoogleLoginBody(c);
     if (parsed.error) return parsed.error;
-    const authError = validateGoogleLoginRequest(c, parsed.body.password);
+    const authError = authorizeGoogleRequest(c, parsed.body.password);
     if (authError) return authError;
 
     try {
@@ -389,7 +419,7 @@ app.post('/__auth/google/finish', async (c) => {
     if (originError) return originError;
     const parsed = await readGoogleLoginBody(c);
     if (parsed.error) return parsed.error;
-    const authError = validateGoogleLoginRequest(c, parsed.body.password);
+    const authError = authorizeGoogleRequest(c, parsed.body.password);
     if (authError) return authError;
 
     try {
@@ -405,7 +435,7 @@ app.post('/__auth/google/cancel', async (c) => {
     if (originError) return originError;
     const parsed = await readGoogleLoginBody(c);
     if (parsed.error) return parsed.error;
-    const authError = validateGoogleLoginRequest(c, parsed.body.password);
+    const authError = authorizeGoogleRequest(c, parsed.body.password);
     if (authError) return authError;
 
     await googleLoginManager.cancel(parsed.body.handle);
