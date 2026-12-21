@@ -35,12 +35,28 @@ Use `docker-compose.dokploy.yml` when deploying this project as a Compose servic
 
 1. Push this repository and the desired branch to GitHub.
 2. In Dokploy, create a **Compose** service from the Git repository, select the branch, and set the Compose file path to `docker-compose.dokploy.yml`.
-3. Add the environment variables in Dokploy before deploying. Set a strong, unique `AUTH_PASSWORD` at minimum. Add API tokens only for integrations you intend to use; do not put secrets in the Compose file or commit them to Git.
+3. Add the environment variables in Dokploy before deploying. Set a strong, unique `AUTH_PASSWORD` and provide `GCP_ADC_FILE` as described below for the Google Cloud Developer MCP. Add API tokens only for integrations you intend to use; do not put credential contents in the Compose file or commit them to Git.
 4. Deploy the service and wait for the image build and container startup to complete.
 5. In the service's **Domains** settings, add your hostname and route it to service `antigravity`, container port `4400`, using HTTP between Dokploy's proxy and the container. Enable HTTPS/TLS in Dokploy. Dokploy should manage its generated Traefik labels for the domain; avoid committing labels tied to a specific Dokploy project or hostname. The Compose file also publishes port `4400` on the host, so use your firewall to restrict direct access if needed.
 6. Open the deployed domain and enter `AUTH_PASSWORD` on the login screen. Click **Continue**; only after the password is verified does the Google sign-in step appear. Click **Continue with Google**, sign in in the opened tab, then paste the authorization code or full callback URL. The workspace opens after Google sign-in completes; credentials persist in the Gemini volume. Restart the service after first sign-in if the agent does not reconnect automatically.
 
-The Compose file uses the external Docker network `dokploy-network`, which is the standard Dokploy proxy network. If your Dokploy host uses a different network name, update the `networks` entry in `docker-compose.dokploy.yml` to match the existing proxy network. Do not remove the `external: true` setting unless you also configure Dokploy's proxy to join the replacement network.
+### Google Cloud ADC for the Developer Knowledge MCP
+
+The Google Cloud Developer MCP needs Application Default Credentials (ADC), separately from Antigravity's Google sign-in and the `GCP_SA_KEY` option used by `cloud-setup.sh`. The Dokploy Compose file mounts a host ADC JSON file read-only at `/run/secrets/gcp-adc.json` and sets `GOOGLE_APPLICATION_CREDENTIALS` to that container path.
+
+1. Place an ADC-compatible JSON credential file on the VPS outside the repository. For the default container UID/GID, one example is:
+   ```bash
+   sudo install -d -o 1000 -g 1000 -m 0750 /etc/dokploy/secrets
+   sudo install -o 1000 -g 1000 -m 0440 /path/to/adc-credentials.json /etc/dokploy/secrets/gcp-adc.json
+   ```
+   If `PUID` or `PGID` differs from `1000`, use those values for ownership so the container can read the file. Use an ADC-compatible credential/configuration for an identity authorized to call the required APIs; prefer workload identity federation where available, otherwise use a restricted service-account credential. Treat the file as a secret and never commit it.
+2. In Dokploy's environment variables for this Compose service, set `GCP_ADC_FILE` to the file's **absolute path on the VPS**, for example `/etc/dokploy/secrets/gcp-adc.json`. This is the host path; inside the container the fixed path is `/run/secrets/gcp-adc.json`.
+3. Redeploy/recreate the service. In its container console, verify the path without printing credential contents:
+   ```bash
+   printf 'ADC path: %s\n' "$GOOGLE_APPLICATION_CREDENTIALS"
+   test -r "$GOOGLE_APPLICATION_CREDENTIALS" && echo "ADC file is readable"
+   ```
+4. Once the file is readable, restart `google-cloud-developer_developer-knowledge` from the **Plugins** tab. If it still fails, check that the credential identity has access to the Google APIs the MCP uses.
 
 The named volumes `antigravity-workspace`, `antigravity-gemini`, and `antigravity-ssh` survive redeployments. Back up the Gemini volume regularly; it contains OAuth credentials and agent configuration. Deleting those volumes will remove the corresponding persistent data.
 
@@ -88,6 +104,7 @@ The named volumes `antigravity-workspace`, `antigravity-gemini`, and `antigravit
 | `ADMOB_REFRESH_TOKEN` | *(empty)* | *(Optional)* Google OAuth Refresh Token for headless `admob-mcp` authentication. |
 | `ADMOB_PUBLISHER_ID` | *(empty)* | *(Optional)* Default AdMob Publisher ID (e.g. `pub-1234567890123456`). |
 | `ADMOB_READONLY` | *(empty)* | *(Optional)* Set to `1` to disable all AdMob write tools and run `admob-mcp` in read-only mode. |
+| `GCP_ADC_FILE` | *(required by `docker-compose.dokploy.yml`)* | Absolute VPS host path to an ADC-compatible JSON credential file, mounted read-only as `/run/secrets/gcp-adc.json`. Do not commit the file. |
 | `GCP_SA_KEY` | *(empty)* | *(Optional)* Google Cloud Service Account JSON (file path, raw JSON, or base64) used by `scripts/cloud-setup.sh` (`load-gcp-secrets`) to pull all tokens/keys from Google Cloud Secret Manager. |
 | `GCP_PROJECT_ID` | *(from `GCP_SA_KEY`)* | *(Optional)* Override GCP Project ID when fetching secrets from Secret Manager. |
 | `GCP_SECRET_NAME` | *(empty — fetch all)* | *(Optional)* Specific secret name(s) or version path(s) (comma-separated) to fetch instead of listing all secrets in the project. |

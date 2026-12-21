@@ -65,8 +65,16 @@ RUN mkdir -p /home/${USERNAME}/.local/bin && \
     curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /home/${USERNAME}/.local/bin && \
     npm config set prefix "/home/${USERNAME}/.local"
 
-# Add ~/.local/bin and package manager binaries to PATH
-ENV PATH="/home/${USERNAME}/.gemini/antigravity-cli/bin:/home/${USERNAME}/.local/bin:/home/${USERNAME}/.cargo/bin:/home/${USERNAME}/.local/share/pnpm:${PATH}"
+# Add Flutter, ~/.local/bin, and package manager binaries to PATH
+ENV FLUTTER_HOME="/home/${USERNAME}/.local/share/flutter"
+ENV PATH="/home/${USERNAME}/.local/share/flutter/bin:/home/${USERNAME}/.gemini/antigravity-cli/bin:/home/${USERNAME}/.local/bin:/home/${USERNAME}/.cargo/bin:/home/${USERNAME}/.local/share/pnpm:${PATH}"
+
+# Install the stable Flutter SDK and bootstrap its bundled Dart SDK for MCP servers
+RUN mkdir -p /home/${USERNAME}/.local/share && \
+    git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "${FLUTTER_HOME}" && \
+    flutter --suppress-analytics --version && \
+    dart --version
+
 ENV AGY_ENABLE_HUB="true" \
     ENABLE_IDE="false" \
     ENABLE_TERMINAL="false"
