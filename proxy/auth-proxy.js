@@ -51,6 +51,9 @@ const {
     activeConversationModels
 } = require('./lib/proxy.js');
 const { defaultManager: modelsManager, maskApiKey } = require('./lib/models-manager.js');
+const { createGoogleLoginManager } = require('./lib/google-login.js');
+
+const googleLoginManager = createGoogleLoginManager();
 
 let TranslationProxy;
 try {
@@ -275,6 +278,101 @@ app.post('/__auth/login', async (c) => {
         const redirectTarget = params.get('redirect') || c.req.query('redirect') || '';
         return c.html(renderLoginPage('Incorrect password. Please try again.', redirectTarget), 401);
     }
+});
+
+function isSameOriginRequest(c) {
+    const origin = c.req.header('origin');
+    if (!origin) return true;
+    try {
+        const originUrl = new URL(origin);
+        const expectedHost = c.req.header('x-forwarded-host') || c.req.header('host');
+        if (!expectedHost || originUrl.host !== expectedHost) return false;
+        const forwardedProto = c.req.header('x-forwarded-proto')?.split(',')[0].trim();
+        if (forwardedProto && originUrl.protocol !== `${forwardedProto}:`) return false;
+        return originUrl.protocol === 'http:' || originUrl.protocol === 'https:';
+    } catch (error) {
+        return false;
+    }
+}
+
+function validateGoogleLoginRequest(c, password) {
+    const clientIp = getClientIpFromContext(c, c.env?.server);
+    const rateCheck = checkRateLimit(clientIp);
+    if (!rateCheck.allowed) {
+        return c.json({ error: rateCheck.message }, 429, { 'Cache-Control': 'no-store' });
+    }
+
+    const currentPassword = getAuthPassword();
+    if (currentPassword && !safeCompare(password, currentPassword)) {
+        recordFailedAttempt(clientIp);
+        return c.json({ error: 'Incorrect gateway password.' }, 401, { 'Cache-Control': 'no-store' });
+    }
+    loginRateLimiter.delete(clientIp);
+    return null;
+}
+
+async function readGoogleLoginBody(c) {
+    if (!c.req.header('content-type')?.toLowerCase().includes('application/json')) {
+        return { error: c.json({ error: 'Content-Type must be application/json.' }, 415) };
+    }
+    try {
+        const body = await readJsonBody(c.req.raw, 16 * 1024);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return { error: c.json({ error: 'Request body must be a JSON object.' }, 400) };
+        }
+        return { body };
+    } catch (error) {
+        return { error: c.json({ error: error.message === 'Payload Too Large' ? error.message : 'Invalid JSON.' }, error.message === 'Payload Too Large' ? 413 : 400) };
+    }
+}
+
+function rejectCrossOriginGoogleLogin(c) {
+    if (isSameOriginRequest(c)) return null;
+    return c.json({ error: 'Cross-origin Google sign-in requests are not allowed.' }, 403, { 'Cache-Control': 'no-store' });
+}
+
+app.post('/__auth/google/start', async (c) => {
+    const originError = rejectCrossOriginGoogleLogin(c);
+    if (originError) return originError;
+    const parsed = await readGoogleLoginBody(c);
+    if (parsed.error) return parsed.error;
+    const authError = validateGoogleLoginRequest(c, parsed.body.password);
+    if (authError) return authError;
+
+    try {
+        const started = await googleLoginManager.start();
+        return c.json(started, 200, { 'Cache-Control': 'no-store' });
+    } catch (error) {
+        return c.json({ error: error.message || 'Could not start Google sign-in.' }, 503, { 'Cache-Control': 'no-store' });
+    }
+});
+
+app.post('/__auth/google/finish', async (c) => {
+    const originError = rejectCrossOriginGoogleLogin(c);
+    if (originError) return originError;
+    const parsed = await readGoogleLoginBody(c);
+    if (parsed.error) return parsed.error;
+    const authError = validateGoogleLoginRequest(c, parsed.body.password);
+    if (authError) return authError;
+
+    try {
+        const outcome = await googleLoginManager.finish(parsed.body.handle, parsed.body.code);
+        return c.json(outcome, 200, { 'Cache-Control': 'no-store' });
+    } catch (error) {
+        return c.json({ error: error.message || 'Could not complete Google sign-in.' }, 400, { 'Cache-Control': 'no-store' });
+    }
+});
+
+app.post('/__auth/google/cancel', async (c) => {
+    const originError = rejectCrossOriginGoogleLogin(c);
+    if (originError) return originError;
+    const parsed = await readGoogleLoginBody(c);
+    if (parsed.error) return parsed.error;
+    const authError = validateGoogleLoginRequest(c, parsed.body.password);
+    if (authError) return authError;
+
+    await googleLoginManager.cancel(parsed.body.handle);
+    return c.json({ cancelled: true }, 200, { 'Cache-Control': 'no-store' });
 });
 
 // Authentication guard for ALL other routes

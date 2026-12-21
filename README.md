@@ -38,7 +38,7 @@ Use `docker-compose.dokploy.yml` when deploying this project as a Compose servic
 3. Add the environment variables in Dokploy before deploying. Set a strong, unique `AUTH_PASSWORD` at minimum. Add API tokens only for integrations you intend to use; do not put secrets in the Compose file or commit them to Git.
 4. Deploy the service and wait for the image build and container startup to complete.
 5. In the service's **Domains** settings, add your hostname and route it to service `antigravity`, container port `4400`, using HTTP between Dokploy's proxy and the container. Enable HTTPS/TLS in Dokploy. Dokploy should manage its generated Traefik labels for the domain; avoid committing labels tied to a specific Dokploy project or hostname. The Compose file also publishes port `4400` on the host, so use your firewall to restrict direct access if needed.
-6. Complete Google authentication once: open the running container's console in Dokploy as root and run `/usr/local/bin/entrypoint.sh setup`. Follow the sign-in URL in the console. The credentials are stored in the persistent Gemini volume; restart the service after setup if it does not reconnect automatically.
+6. Open the deployed domain and complete the **Sign in to Antigravity with Google** flow on the login screen. Enter `AUTH_PASSWORD` in the gateway password field to authorize the setup, click **Continue with Google**, sign in in the opened Google tab, then paste the authorization code or full callback URL into the page. Restart the service after the first sign-in if the agent does not reconnect automatically; credentials persist in the Gemini volume.
 
 The Compose file uses the external Docker network `dokploy-network`, which is the standard Dokploy proxy network. If your Dokploy host uses a different network name, update the `networks` entry in `docker-compose.dokploy.yml` to match the existing proxy network. Do not remove the `external: true` setting unless you also configure Dokploy's proxy to join the replacement network.
 
@@ -116,24 +116,32 @@ The named volumes `antigravity-workspace`, `antigravity-gemini`, and `antigravit
 
 ## 🔑 Setup & Authentication
 
-### Step 1: One-Time Google Authentication
-Run the interactive setup inside the container:
+### Step 1: One-Time Google Authentication from the Web UI
+Start the service in daemon mode:
 
-**Via Docker Compose:**
+```bash
+docker compose up -d
+```
+
+Open `http://<your-server-ip>:4400`. On the login screen, enter the `AUTH_PASSWORD` in the gateway password field to authorize Google setup, then:
+
+1. Click **Continue with Google**.
+2. Open the Google sign-in link in a new tab and sign in.
+3. Copy the authorization code or the full callback URL, paste it into the login page, and click **Complete sign-in**.
+
+The Antigravity CLI handles the OAuth exchange and stores credentials in the persistent Gemini config volume. This Google sign-in configures Antigravity; it does **not** replace the gateway password needed to unlock the web UI.
+
+If you are using an older image that does not support the web flow, use the terminal fallback:
+
 ```bash
 docker compose run --rm antigravity setup
 ```
 
-For standalone Docker usage, build the root `Dockerfile` and run the resulting image with the required persistent volumes and environment variables.
+### Step 2: Restart the Agent After First Sign-In
+If the running agent does not reconnect automatically after sign-in, restart it so it reloads the saved credentials:
 
-1. Open the Google sign-in URL shown in the terminal.
-2. Sign in to your Google Account to authorize Antigravity.
-3. Your OAuth token is automatically saved into your persistent config
-   directory on the host.
-
-### Step 2: Start the Agent
 ```bash
-docker compose up -d
+docker compose restart antigravity
 ```
 
 ### Step 3: Configure Dedicated SSH Keys & Git Identity (Recommended)

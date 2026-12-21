@@ -1286,13 +1286,13 @@ function renderLoginPage(error = '', redirect = '') {
             ${redirectInput}
             <div class="form-group">
                 <div class="label-row">
-                    <label for="password">Password</label>
+                    <label for="password">Gateway password</label>
                 </div>
                 <div class="input-container">
                     <svg class="input-icon" viewBox="0 0 20 20" fill="currentColor">
                         <path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd" />
                     </svg>
-                    <input type="password" id="password" name="password" required autofocus placeholder="Enter access password..." autocomplete="current-password">
+                    <input type="password" id="password" name="password" required autofocus placeholder="Enter gateway password..." autocomplete="current-password">
                     <button type="button" class="toggle-password" id="togglePasswordBtn" title="Toggle password visibility" aria-label="Toggle password visibility">
                         <svg id="eyeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -1308,12 +1308,52 @@ function renderLoginPage(error = '', redirect = '') {
                     <path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd" />
                 </svg>
             </button>
-        </form>`;
+        </form>
+
+        <div style="display: flex; align-items: center; gap: 12px; margin: 22px 0; color: var(--text-muted); font-size: 11px;">
+            <span style="height: 1px; flex: 1; background: var(--card-border);"></span><span>OR</span><span style="height: 1px; flex: 1; background: var(--card-border);"></span>
+        </div>
+        <section aria-labelledby="googleSignInTitle" style="text-align: left;">
+            <h2 id="googleSignInTitle" style="font-size: 15px; margin-bottom: 6px;">Sign in to Antigravity with Google</h2>
+            <p class="subtitle" style="margin-bottom: 14px;">Set up the Google account used by Antigravity. This does not replace the gateway password above.</p>
+            <button type="button" class="btn-secondary" id="startGoogleLogin" style="width: 100%; justify-content: center;">
+                <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5h6.7c3.9-3.6 6-8.8 6-14.9Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.8l-6.7-5c-1.8 1.2-4 1.9-6.8 1.9-5.2 0-9.6-3.5-11.2-8.2H5.9v5.2A20 20 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.8 27.9a12 12 0 0 1 0-7.8v-5.2H5.9a20 20 0 0 0 0 18.2l6.9-5.2Z"/><path fill="#EA4335" d="M24 11.9c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6 29.5 4 24 4A20 20 0 0 0 5.9 14.9l6.9 5.2c1.6-4.7 6-8.2 11.2-8.2Z"/></svg>
+                <span>Continue with Google</span>
+            </button>
+            <div id="googleLoginStep" hidden style="margin-top: 16px;">
+                <p class="subtitle" style="margin-bottom: 8px;">1. Open the Google sign-in link in a new tab. 2. Copy the authorization code or the full callback URL and paste it here.</p>
+                <a id="googleAuthLink" class="json-link" href="#" target="_blank" rel="noopener noreferrer" style="display: block; overflow-wrap: anywhere; margin-bottom: 12px;">Open Google sign-in</a>
+                <label for="googleAuthCode">Authorization code or callback URL</label>
+                <input type="text" id="googleAuthCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste code or callback URL" style="margin: 8px 0 12px;">
+                <div style="display: flex; gap: 8px;">
+                    <button type="button" class="btn-primary" id="finishGoogleLogin" style="flex: 1;">Complete sign-in</button>
+                    <button type="button" class="btn-secondary" id="cancelGoogleLogin">Cancel</button>
+                </div>
+            </div>
+            <p id="googleLoginStatus" role="status" aria-live="polite" class="subtitle" style="margin-top: 10px;"></p>
+        </section>`;
 
     const scriptExtra = `
         const passwordInput = document.getElementById('password');
         const toggleBtn = document.getElementById('togglePasswordBtn');
         const eyeIcon = document.getElementById('eyeIcon');
+        const startGoogleLoginBtn = document.getElementById('startGoogleLogin');
+        const googleLoginStep = document.getElementById('googleLoginStep');
+        const googleAuthLink = document.getElementById('googleAuthLink');
+        const googleAuthCode = document.getElementById('googleAuthCode');
+        const googleLoginStatus = document.getElementById('googleLoginStatus');
+        let googleLoginHandle = '';
+
+        async function googleLoginRequest(path, payload) {
+            const response = await fetch(path, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'Google sign-in request failed.');
+            return data;
+        }
 
         if (toggleBtn && passwordInput) {
             toggleBtn.addEventListener('click', () => {
@@ -1323,7 +1363,74 @@ function renderLoginPage(error = '', redirect = '') {
                     ? '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>'
                     : '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>';
             });
-        }`;
+        }
+
+        startGoogleLoginBtn.addEventListener('click', async () => {
+            if (!passwordInput.value) {
+                googleLoginStatus.textContent = 'Enter the gateway password above first.';
+                passwordInput.focus();
+                return;
+            }
+            startGoogleLoginBtn.disabled = true;
+            googleLoginStatus.textContent = 'Starting Google sign-in...';
+            try {
+                const data = await googleLoginRequest('/__auth/google/start', { password: passwordInput.value });
+                const authUrl = new URL(data.authUrl);
+                if (authUrl.protocol !== 'https:' || authUrl.hostname !== 'accounts.google.com' || !authUrl.pathname.startsWith('/o/oauth2')) {
+                    throw new Error('The CLI returned an unexpected Google sign-in URL.');
+                }
+                googleLoginHandle = data.handle;
+                googleAuthLink.href = authUrl.toString();
+                googleLoginStep.hidden = false;
+                googleAuthCode.focus();
+                googleLoginStatus.textContent = 'Google sign-in is ready. Complete it in the new tab, then paste the code here.';
+            } catch (error) {
+                googleLoginStatus.textContent = error.message;
+            } finally {
+                startGoogleLoginBtn.disabled = false;
+            }
+        });
+
+        document.getElementById('finishGoogleLogin').addEventListener('click', async () => {
+            if (!googleLoginHandle || !googleAuthCode.value.trim()) {
+                googleLoginStatus.textContent = 'Paste the authorization code or callback URL first.';
+                return;
+            }
+            const finishBtn = document.getElementById('finishGoogleLogin');
+            finishBtn.disabled = true;
+            googleLoginStatus.textContent = 'Completing Google sign-in...';
+            try {
+                const data = await googleLoginRequest('/__auth/google/finish', {
+                    handle: googleLoginHandle,
+                    code: googleAuthCode.value.trim(),
+                    password: passwordInput.value
+                });
+                if (!data.signedIn) throw new Error(data.message || 'Google sign-in failed. Start again.');
+                googleLoginHandle = '';
+                googleLoginStep.hidden = true;
+                googleAuthCode.value = '';
+                googleLoginStatus.textContent = 'Google sign-in completed. Enter the gateway password above to unlock the workspace.';
+            } catch (error) {
+                googleLoginStatus.textContent = error.message;
+            } finally {
+                finishBtn.disabled = false;
+            }
+        });
+
+        document.getElementById('cancelGoogleLogin').addEventListener('click', async () => {
+            if (googleLoginHandle) {
+                try {
+                    await googleLoginRequest('/__auth/google/cancel', {
+                        handle: googleLoginHandle,
+                        password: passwordInput.value
+                    });
+                } catch (error) {}
+            }
+            googleLoginHandle = '';
+            googleLoginStep.hidden = true;
+            googleAuthCode.value = '';
+            googleLoginStatus.textContent = 'Google sign-in cancelled.';
+        });`;
 
     return renderPageLayout({
         title: 'Google Antigravity Remote Access',
