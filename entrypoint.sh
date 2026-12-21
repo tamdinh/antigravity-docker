@@ -13,6 +13,11 @@ TARGET_PORT="${AGY_PORT:-4400}"
 AGY_HUB_PORT="${AGY_HUB_PORT:-4402}"
 export AGY_ENABLE_HUB="${AGY_ENABLE_HUB:-true}"
 
+# Skip Google ADC when GCP_ADC_FILE is unset (compose mounts an empty /dev/null placeholder)
+if [ -z "${GOOGLE_APPLICATION_CREDENTIALS:-}" ] || [ ! -s "${GOOGLE_APPLICATION_CREDENTIALS}" ]; then
+    unset GOOGLE_APPLICATION_CREDENTIALS
+fi
+
 # 1. Dynamically configure user/group UID and GID (PUID/PGID)
 PUID="${PUID:-1000}"
 PGID="${PGID:-1000}"
