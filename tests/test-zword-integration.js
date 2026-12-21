@@ -7,16 +7,16 @@ const { execFileSync } = require('node:child_process');
 
 test('Zword CLI & MCP Server Integration', async (t) => {
     const rootDir = path.resolve(__dirname, '..');
-    const dockerfileForkPath = path.join(rootDir, 'Dockerfile.fork');
+    const dockerfilePath = path.join(rootDir, 'Dockerfile');
     const cloudSetupPath = path.join(rootDir, 'scripts', 'cloud-setup.sh');
     const forkInitPath = path.join(rootDir, 'scripts', 'fork', 'init.sh');
     const customizationsDir = path.join(rootDir, 'customizations');
 
-    await t.test('Dockerfile.fork installs zword and zword-mcp with SHA256 verification', () => {
-        const content = fs.readFileSync(dockerfileForkPath, 'utf8');
-        assert.ok(content.includes('sai2fast/zword'), 'Dockerfile.fork must download from sai2fast/zword');
-        assert.ok(content.includes('SHA256SUMS'), 'Dockerfile.fork must verify SHA256SUMS');
-        assert.ok(content.includes('zword-mcp'), 'Dockerfile.fork must install zword-mcp');
+    await t.test('Dockerfile installs zword and zword-mcp with SHA256 verification', () => {
+        const content = fs.readFileSync(dockerfilePath, 'utf8');
+        assert.ok(content.includes('sai2fast/zword'), 'Dockerfile must download from sai2fast/zword');
+        assert.ok(content.includes('SHA256SUMS'), 'Dockerfile must verify SHA256SUMS');
+        assert.ok(content.includes('zword-mcp'), 'Dockerfile must install zword-mcp');
     });
 
     await t.test('scripts/cloud-setup.sh installs zword, verifies SHA256, and registers user-scope Claude Code MCP', () => {
@@ -66,7 +66,7 @@ test('Zword CLI & MCP Server Integration', async (t) => {
     });
 
     await t.test('scripts/fork/init.sh merges zword and customizations/mcp_config.json into existing mcp_config.json', () => {
-        const initContent = fs.readFileSync(forkInitPath, 'utf8');
+        const initContent = fs.readFileSync(forkInitPath, 'utf8').replace(/\r\n/g, '\n');
         assert.ok(initContent.includes('"$CUSTOMIZATIONS_SRC/mcp_config.json"'), 'init.sh must pass $CUSTOMIZATIONS_SRC/mcp_config.json to merge script');
         assert.ok(initContent.includes("zword: { command: 'zword-mcp', args: ['--tools', 'compact'] }"), 'init.sh defaults must include zword');
 

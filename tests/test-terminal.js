@@ -8,11 +8,11 @@ function stripAnsi(str) {
     return str.replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '');
 }
 
-test('Terminal Gateway - Container Shell & Dokploy Fork Maintenance', async (t) => {
+test('Terminal Gateway - Container Shell & Dokploy Deployment', async (t) => {
     const rootDir = path.resolve(__dirname, '..');
     const forkTerminalScript = path.join(rootDir, 'scripts/fork/host-terminal.sh');
     const rootTerminalScript = path.join(rootDir, 'scripts/host-terminal.sh');
-    const dockerfileFork = path.join(rootDir, 'Dockerfile.fork');
+    const dockerfile = path.join(rootDir, 'Dockerfile');
     const forkInitScript = path.join(rootDir, 'scripts/fork/init.sh');
 
     await t.test('scripts/fork/host-terminal.sh exists and is executable', () => {
@@ -28,11 +28,11 @@ test('Terminal Gateway - Container Shell & Dokploy Fork Maintenance', async (t) 
         assert.ok(content.includes('TERMINAL_MODE'), 'rootTerminalScript must support TERMINAL_MODE');
     });
 
-    await t.test('Dockerfile.fork copies and installs fork host-terminal.sh to /usr/local/bin', () => {
-        const dockerfileContent = fs.readFileSync(dockerfileFork, 'utf8');
+    await t.test('Dockerfile copies and installs the host-terminal.sh helper to /usr/local/bin', () => {
+        const dockerfileContent = fs.readFileSync(dockerfile, 'utf8');
         assert.ok(
             dockerfileContent.includes('host-terminal.sh /usr/local/bin/host-terminal.sh'),
-            'Dockerfile.fork must install fork host-terminal.sh to /usr/local/bin/host-terminal.sh'
+            'Dockerfile must install the host-terminal.sh helper to /usr/local/bin/host-terminal.sh'
         );
     });
 

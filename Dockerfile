@@ -1,8 +1,7 @@
 ARG BASE_IMAGE=ubuntu:26.04
 FROM ${BASE_IMAGE} AS slim
 
-LABEL maintainer="Jake Klinker" \
-      description="Headless Google Antigravity Remote Control Agent (Slim Dev)"
+LABEL description="Headless Google Antigravity Remote Control Agent (Slim Dev)"
 
 # Prevent interactive prompts during apt installs
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -64,9 +63,7 @@ WORKDIR /home/${USERNAME}
 
 RUN mkdir -p /home/${USERNAME}/.local/bin && \
     curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /home/${USERNAME}/.local/bin && \
-    npm config set prefix "/home/${USERNAME}/.local" && \
-    git config --global user.name "Tam Dinh" && \
-    git config --global user.email "tamdinh@gmail.com"
+    npm config set prefix "/home/${USERNAME}/.local"
 
 # Add ~/.local/bin and package manager binaries to PATH
 ENV PATH="/home/${USERNAME}/.gemini/antigravity-cli/bin:/home/${USERNAME}/.local/bin:/home/${USERNAME}/.cargo/bin:/home/${USERNAME}/.local/share/pnpm:${PATH}"
@@ -105,8 +102,8 @@ FROM slim AS full
 
 ARG USERNAME=developer
 
-LABEL maintainer="Jake Klinker" \
-      description="Headless Google Antigravity Remote Control Agent with Python, Node.js 26, VS Code Web IDE, and Host Web Terminal"
+LABEL org.opencontainers.image.title="Antigravity Docker" \
+      description="Headless Google Antigravity Remote Control Agent with IDE and Web Terminal"
 
 USER root
 
@@ -185,3 +182,50 @@ RUN chmod +x /usr/local/bin/host-terminal.sh
 
 ENV ENABLE_IDE="true" \
     ENABLE_TERMINAL="true"
+
+# Project-maintained CLI integrations and custom startup configuration.
+RUN mkdir -p -m 755 /etc/apt/keyrings && \
+    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
+    chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends gh && \
+    rm -rf /var/lib/apt/lists/* && \
+    npm install -g --allow-scripts=@anthropic-ai/claude-code vercel eas-cli @dokploy/cli @dokploy/mcp skills add-mcp mcp-remote rea-agents @anthropic-ai/claude-code && \
+    npm cache clean --force && \
+    rm -rf /root/.npm && \
+    ARCH="$(uname -m)" && \
+    case "$ARCH" in \
+        x86_64) ZW_TARGET="x86_64-unknown-linux-gnu" ;; \
+        aarch64|arm64) ZW_TARGET="aarch64-unknown-linux-gnu" ;; \
+        *) echo "Unsupported arch for zword: $ARCH" && exit 1 ;; \
+    esac && \
+    ZW_TAG="$(curl -fsSL https://api.github.com/repos/sai2fast/zword/releases/latest 2>/dev/null | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)" && \
+    ZW_TAG="${ZW_TAG:-v0.2.2}" && \
+    ZW_ARCHIVE="zword-${ZW_TAG}-${ZW_TARGET}.tar.gz" && \
+    TMP_ZW="$(mktemp -d)" && \
+    curl -fsSL "https://github.com/sai2fast/zword/releases/download/${ZW_TAG}/${ZW_ARCHIVE}" -o "${TMP_ZW}/${ZW_ARCHIVE}" && \
+    curl -fsSL "https://github.com/sai2fast/zword/releases/download/${ZW_TAG}/SHA256SUMS" -o "${TMP_ZW}/SHA256SUMS" && \
+    (cd "${TMP_ZW}" && grep "${ZW_ARCHIVE}" SHA256SUMS | sha256sum -c -) && \
+    tar -xzf "${TMP_ZW}/${ZW_ARCHIVE}" -C "${TMP_ZW}" && \
+    find "${TMP_ZW}" -type f \( -name "zword" -o -name "zword-mcp" \) -exec cp {} /usr/local/bin/ \; && \
+    chmod +x /usr/local/bin/zword /usr/local/bin/zword-mcp && \
+    rm -rf "${TMP_ZW}"
+
+COPY customizations/ /usr/local/share/antigravity/customizations/
+COPY scripts/fork/ /usr/local/share/antigravity/fork/
+COPY scripts/fork/entrypoint.sh /usr/local/bin/fork-entrypoint.sh
+COPY scripts/fork/init.sh /usr/local/bin/fork-init.sh
+
+RUN chmod +x /usr/local/share/antigravity/fork/*.sh \
+             /usr/local/bin/fork-entrypoint.sh \
+             /usr/local/bin/fork-init.sh && \
+    cp -f /usr/local/share/antigravity/fork/host-terminal.sh /usr/local/bin/host-terminal.sh && \
+    chmod 755 /usr/local/bin/host-terminal.sh && \
+    ln -sf /usr/local/share/antigravity/fork/set-password.sh /usr/local/bin/set-password && \
+    ln -sf /usr/local/share/antigravity/fork/show-ssh-key.sh /usr/local/bin/show-ssh-key && \
+    ln -sf /usr/local/bin/show-ssh-key /usr/local/bin/git-key && \
+    ln -sf /usr/local/share/antigravity/fork/browserless-mcp.sh /usr/local/bin/browserless-mcp
+
+ENTRYPOINT ["/usr/local/bin/fork-entrypoint.sh"]
+CMD ["daemon"]

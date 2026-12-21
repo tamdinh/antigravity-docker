@@ -13,35 +13,38 @@ powered by **Bun** and **Hono** for ultra-fast startup and low memory usage.
 
 ## 🚀 Docker Compose
 
-We recommend running the lightweight **`jklinker/antigravity:slim`** image (~62%
-smaller footprint with a reduced attack surface, while including `agy`, Node.js
-26, `bun`, Python 3, `uv`, `git`, and the full web gateway, Sidecar Manager, and
-Custom Models proxy). Use `jklinker/antigravity:latest` only if you need the
-built-in VS Code Web IDE (`code-server`), Host Web Terminal (`ttyd`), or C/C++
-build toolchains.
+This repository is an independent project and builds its own image from the maintained `Dockerfile`. Start the complete application with:
 
-Add this service to your `docker-compose.yml`:
-
-```yaml
-services:
-  antigravity:
-    image: jklinker/antigravity:slim
-    container_name: antigravity
-    restart: unless-stopped
-    ports:
-      - "4400:4400"
-    environment:
-      - PUID=1000
-      - PGID=1000
-      - RC_NAME=<remote-control-name>
-      - AGY_PORT=4400
-      - AUTH_PASSWORD=<password-for-login>
-    volumes:
-      - <location-of-projects>:/workspace
-      - <location-of-config>:/home/developer/.gemini
-      - <location-of-ssh>:/home/developer/.ssh
-      - <location-of-gitconfig>:/home/developer/.gitconfig
+```sh
+docker compose up --build -d
 ```
+
+The root `Dockerfile` and `docker-compose.yml` are the canonical build and local deployment configuration. Custom startup behavior and helper scripts are kept under `scripts/fork/`, with packaged agent rules and skills under `customizations/`. Keep credentials in `.env` or your deployment platform's secret store; never commit them.
+
+To test the running image:
+
+```sh
+bash scripts/fork/test-host-docker.sh
+```
+
+---
+
+## 🚀 Deploying with Dokploy
+
+Use `docker-compose.dokploy.yml` when deploying this project as a Compose service in Dokploy. It builds the repository's root `Dockerfile`, maps host port `4400` to container port `4400`, and attaches the service to Dokploy's `dokploy-network` for domain routing. The port mapping also permits direct host access; restrict it with your host firewall if you want access only through Dokploy's HTTPS proxy.
+
+1. Push this repository and the desired branch to GitHub.
+2. In Dokploy, create a **Compose** service from the Git repository, select the branch, and set the Compose file path to `docker-compose.dokploy.yml`.
+3. Add the environment variables in Dokploy before deploying. Set a strong, unique `AUTH_PASSWORD` at minimum. Add API tokens only for integrations you intend to use; do not put secrets in the Compose file or commit them to Git.
+4. Deploy the service and wait for the image build and container startup to complete.
+5. In the service's **Domains** settings, add your hostname and route it to service `antigravity`, container port `4400`, using HTTP between Dokploy's proxy and the container. Enable HTTPS/TLS in Dokploy. Dokploy should manage its generated Traefik labels for the domain; avoid committing labels tied to a specific Dokploy project or hostname. The Compose file also publishes port `4400` on the host, so use your firewall to restrict direct access if needed.
+6. Complete Google authentication once: open the running container's console in Dokploy as root and run `/usr/local/bin/entrypoint.sh setup`. Follow the sign-in URL in the console. The credentials are stored in the persistent Gemini volume; restart the service after setup if it does not reconnect automatically.
+
+The Compose file uses the external Docker network `dokploy-network`, which is the standard Dokploy proxy network. If your Dokploy host uses a different network name, update the `networks` entry in `docker-compose.dokploy.yml` to match the existing proxy network. Do not remove the `external: true` setting unless you also configure Dokploy's proxy to join the replacement network.
+
+The named volumes `antigravity-workspace`, `antigravity-gemini`, and `antigravity-ssh` survive redeployments. Back up the Gemini volume regularly; it contains OAuth credentials and agent configuration. Deleting those volumes will remove the corresponding persistent data.
+
+`DOKPLOY_URL` and `DOKPLOY_API_KEY` are optional credentials for using the Dokploy CLI/MCP tools *from inside the agent*. They are not required to deploy this service in Dokploy. Store them as Dokploy environment variables only if you want to enable that capability.
 
 ---
 
@@ -59,16 +62,46 @@ services:
 | `AUTH_PASSWORD` | *(empty)* | Optional password to protect web access. When set, prompts for login and remembers session for 30 days. |
 | `BLOCK_TELEMETRY` | `true` | When `true` (default), blocks Google usage telemetry, analytics, crash reporting, and diagnostic tracking domains via in-container DNS sinkholing (`0.0.0.0`) and disables OpenTelemetry exporters, while keeping Gemini model APIs and authentication working seamlessly. |
 | `ENABLE_IDE` | `true` | Set to `false` to disable the VS Code Web IDE service and hide its UI button. |
-| `ENABLE_TERMINAL` | `true` | Set to `false` to disable the Host Web Terminal service and hide its UI button. |
-| `HOST_SSH_USER` | *(workspace owner)* | Host username used by the Web Terminal to connect to the host machine via SSH. |
+| `ENABLE_TERMINAL` | `true` | Set to `false` to disable the Web Terminal service and hide its UI button. |
+| `TERMINAL_MODE` | `auto` | Terminal operational mode. Options: `auto`, `choice`, `container` (or `local`), `host`. <br>• `auto`: Displays an interactive 3-second selection menu defaulting to container shell when `HOST_SSH_USER` is empty; connects to host when set. <br>• `choice`: Always displays the interactive selection menu. <br>• `container`: Bypasses SSH completely and directly launches an internal Bash shell in `/workspace` with pre-installed developer tools (`agy`, `git`, `gh`, `vercel`, `eas`, `dokploy`, `claude`, `node`, `python3`, `uv`, etc.). <br>• `host`: Strictly initiates an interactive SSH connection to the host machine. |
+| `HOST_SSH_USER` | *(empty)* | Host username used by the Web Terminal when connecting to the host machine via SSH. When left empty and `TERMINAL_MODE=auto`, defaults to the container shell. |
 | `HOST_SSH_HOST` | `host.docker.internal` | Hostname/IP used by Web Terminal to reach the host machine. |
 | `HOST_SSH_PORT` | `22` | SSH port on the host machine. |
 | `HOST_SSH_DIR` | *(host user home)* | *(Optional)* Absolute directory on the host machine to automatically `cd` into when opening the Web Terminal. |
+| `SSH_PRIVATE_KEY` | *(empty)* | *(Optional)* Raw or base64-encoded private key string automatically imported into `/home/developer/.ssh/id_ed25519` at runtime. |
+| `GIT_USER_NAME` | *(empty)* | Optional Git user.name configured globally for developer commits. |
+| `GIT_USER_EMAIL` | *(empty)* | Optional Git user.email configured globally for developer commits. |
+| `GH_TOKEN` / `GITHUB_TOKEN` | *(empty)* | Optional GitHub Personal Access Token for GitHub CLI (`gh`). Automatically authenticates `gh` commands without manual login. |
+| `VERCEL_TOKEN` | *(empty)* | Optional Vercel API Token for Vercel CLI deployments. |
+| `VERCEL_ORG_ID` | *(empty)* | *(Optional)* Vercel Team/Organization ID for team-scoped deployments. |
+| `VERCEL_PROJECT_ID` | *(empty)* | *(Optional)* Vercel Project ID to link deployments to a specific project. |
+| `CLOUDFLARE_API_TOKEN` | *(empty)* | *(Optional)* Cloudflare API Token (with **Cloudflare Pages: Edit**) for `wrangler` deployments and `cloudflare-mcp` (`https://mcp.cloudflare.com/mcp`). |
+| `CLOUDFLARE_ACCOUNT_ID` | *(empty)* | *(Optional)* Cloudflare Account ID used by `wrangler` in non-interactive container/CI deployments. |
+| `EXPO_TOKEN` | *(empty)* | *(Optional)* Expo Access Token for EAS Cloud builds, submissions, and OTA updates without interactive login. |
+| `UNITY_SERVICE_ACCOUNT_ID` | *(empty)* | *(Optional)* Unity Service Account Key ID for unattended Unity CLI (`unity`) authentication. |
+| `UNITY_SERVICE_ACCOUNT_SECRET` | *(empty)* | *(Optional)* Unity Service Account Secret Key for unattended Unity CLI (`unity`) authentication. |
+| `UNITY_EMAIL` | *(empty)* | *(Optional)* Unity account email for headless Unity Editor / GameCI license activation. |
+| `UNITY_PASSWORD` | *(empty)* | *(Optional)* Unity account password for headless Unity Editor / GameCI license activation. |
+| `UNITY_LICENSE` | *(empty)* | *(Optional)* Contents of the Unity `.ulf` license file for headless Unity Editor (`-batchmode`) / GameCI builds. |
+| `GOOGLE_CLIENT_ID` / `ADMOB_CLIENT_ID` | *(empty)* | *(Optional)* Google OAuth 2.0 Desktop Client ID for `admob-mcp`. |
+| `GOOGLE_CLIENT_SECRET` / `ADMOB_CLIENT_SECRET` | *(empty)* | *(Optional)* Google OAuth 2.0 Desktop Client Secret for `admob-mcp`. |
+| `ADMOB_REFRESH_TOKEN` | *(empty)* | *(Optional)* Google OAuth Refresh Token for headless `admob-mcp` authentication. |
+| `ADMOB_PUBLISHER_ID` | *(empty)* | *(Optional)* Default AdMob Publisher ID (e.g. `pub-1234567890123456`). |
+| `ADMOB_READONLY` | *(empty)* | *(Optional)* Set to `1` to disable all AdMob write tools and run `admob-mcp` in read-only mode. |
+| `GCP_SA_KEY` | *(empty)* | *(Optional)* Google Cloud Service Account JSON (file path, raw JSON, or base64) used by `scripts/cloud-setup.sh` (`load-gcp-secrets`) to pull all tokens/keys from Google Cloud Secret Manager. |
+| `GCP_PROJECT_ID` | *(from `GCP_SA_KEY`)* | *(Optional)* Override GCP Project ID when fetching secrets from Secret Manager. |
+| `GCP_SECRET_NAME` | *(empty — fetch all)* | *(Optional)* Specific secret name(s) or version path(s) (comma-separated) to fetch instead of listing all secrets in the project. |
+| `GCP_SECRET_PREFIX` | *(empty)* | *(Optional)* Filter secret names by prefix when auto-listing all secrets in Secret Manager. |
+| `CLOUD_PROFILES` | `web,expo,python` | *(Optional)* Comma-separated list of environment profiles for `scripts/cloud-setup.sh` (e.g. `web,flutter,unity,admob`). |
+| `DOKPLOY_URL` | *(empty)* | *(Optional)* Dokploy server URL (e.g. `https://panel.dokploy.com` or `http://<ip>:3000`) for remote server management. |
+| `DOKPLOY_API_KEY` | *(empty)* | *(Optional)* Dokploy API Key for non-interactive Dokploy CLI and Dokploy MCP authentication. |
+| `BROWSERLESS_TOKEN` | *(empty)* | *(Optional)* Browserless API Token for Browserless hosted MCP server (`https://mcp.browserless.io/mcp`). Enables passwordless browser automation without OAuth. |
+| `BROWSERLESS_API_URL` | *(empty)* | *(Optional)* Custom or regional Browserless endpoint (e.g. `https://production-lon.browserless.io` or self-hosted). Defaults to US West (`https://production-sfo.browserless.io`). |
+| `ANTHROPIC_API_KEY` | *(empty)* | *(Optional)* Anthropic API Key for external Anthropic models in Antigravity and headless Claude Code CLI (`claude`). |
 | `TRUST_PROXY` | `false` | When `true`, trusts `X-Forwarded-For` from reverse proxies for rate limiting. |
 | `ALLOWED_ORIGINS` | *(empty)* | Optional comma-separated list of allowed CORS origins. |
 | `CUSTOM_MODEL_TIMEOUT_SECONDS` | `600` | Optional global timeout in seconds for external model completion requests (default: 10 minutes). |
 | `CUSTOM_MODEL_TIMEOUT_MS` | *(empty)* | Optional global timeout in milliseconds (overrides `CUSTOM_MODEL_TIMEOUT_SECONDS`). |
-| `ENABLE_TRANSLATION_PROXY` | `true` | Enables the internal translation proxy (port `4405`) by default for model tier overrides (`pro` → Gemini 4 Argon) and custom model injection. |
 
 ### Volumes
 
@@ -91,12 +124,7 @@ Run the interactive setup inside the container:
 docker compose run --rm antigravity setup
 ```
 
-**Via Standalone Docker:**
-```bash
-docker run -it --rm \
-  -v "<location-of-config>:/home/developer/.gemini" \
-  jklinker/antigravity:slim setup
-```
+For standalone Docker usage, build the root `Dockerfile` and run the resulting image with the required persistent volumes and environment variables.
 
 1. Open the Google sign-in URL shown in the terminal.
 2. Sign in to your Google Account to authorize Antigravity.
@@ -143,15 +171,15 @@ Navigate to `http://<your-server-ip>:4400` in your browser (or through your
 reverse proxy). If configured, enter your `AUTH_PASSWORD` on the login screen to
 unlock your session for 30 days.
 
-Once logged in, all services are accessible:
+Once logged in, all services are accessible directly or via the **Draggable Floating Tools Dock** (which can be dragged to any position on the screen to avoid obstructing the chat UI):
 
 | Service | Path | Description | Authentication |
 | :--- | :--- | :--- | :--- |
-| **Google Antigravity UI** | `/` | Main chat interface. Injected with **Custom Models**, **Sidecar Manager**, **Web IDE**, and **Host Terminal** sidebar buttons. | Protected 🔒 |
+| **Google Antigravity UI** | `/` | Main chat and conversation interface. Equipped with a **Draggable Floating Tools Dock** for launching workspace tools with auto-remembered screen placement. | Protected 🔒 |
 | **Custom Models** | `/models` | Web UI for configuring Anthropic, OpenAI, or local Ollama endpoints in Antigravity's model selector. | Protected 🔒 |
 | **Sidecar Manager** | `/sidecars` | Web UI for defining, scheduling, and monitoring background sidecars and recurring agent prompts. | Protected 🔒 |
 | **VS Code Web IDE** | `/ide/` | Full-featured VS Code in the browser for viewing and editing raw project files in `/workspace`. | Protected 🔒 |
-| **Host Web Terminal** | `/terminal/` | Web terminal running interactive SSH sessions directly on the host machine (manage Docker, run system commands, git, etc.). | Protected 🔒 |
+| **Web Terminal** | `/terminal/` | Web terminal running interactive container Bash sessions (`/workspace`) or SSH sessions to the host machine (configurable via `TERMINAL_MODE`). | Protected 🔒 |
 | **Health & Service Status** | `/status` | Real-time health check endpoint for monitoring service uptime. | **Public / Unauthenticated** 🟢 |
 
 ---
@@ -199,7 +227,7 @@ The built-in **Sidecar Manager** allows you to schedule recurring agent prompts
 (e.g., hourly PR triage, daily summaries) and run background workers directly
 alongside your Antigravity container.
 
-Access it by clicking **Sidecar Manager** in the left navigation pane of the
+Access it by clicking **Sidecar Manager** in the floating tools dock of the
 Antigravity UI or navigating directly to `/sidecars`.
 
 ### Features:
@@ -224,53 +252,336 @@ Antigravity UI or navigating directly to `/sidecars`.
 - **Comprehensive Logging**: Sidecar output is written to
   `~/.gemini/antigravity/sidecar_data/<id>/logs/` and runtime events appear
   directly in `docker compose logs` for debugging.
-- **Model Selection & Defaults**: Sidecars can specify their preferred model
-  tier (`flash`, `pro`, or `flash_lite`) via `sidecar.json` or the Web UI.
 
 ---
 
-## 🎨 Custom CSS & Responsive UI Enhancements
+## ▲ Built-in Vercel Tools, Skills & MCP Integration
 
-The web gateway automatically serves `/custom.css` (located in
-`proxy/custom.css`) and injects modern mobile and foldable viewport
-optimizations into the Antigravity web app:
+The container comes with native, out-of-the-box support for the complete **Vercel Ecosystem** based on official [Vercel LLM Documentation](https://vercel.com/docs/llms-full.txt), empowering the AI agent to understand, deploy, debug, and optimize applications seamlessly on Vercel.
 
-- **Virtual Keyboard Resizing**: Injects `interactive-widget=resizes-content`
-  into the viewport `<meta>` tag and dynamically syncs the visual viewport
-  height (`--visual-viewport-height`) via the `VisualViewport` API. Prevents
-  on-screen virtual keyboards on mobile devices (e.g., Android Chrome) from
-  covering the prompt text entry box, smoothly scrolling the active input into
-  view.
-- **Foldable Unfolded Split Layout**: Detects foldable devices in unfolded mode
-  (e.g., Google Pixel Fold, Samsung Galaxy Z Fold) and configures the desktop
-  split-pane layout with a fixed `260px` sidebar on the left and the active
-  conversation/chat occupying the remaining width on the right.
-- **Workspace Tools Menu Placement**: Cleanly positions the Workspace Tools
-  navigation group (Sidecar Manager, Custom Models, Web IDE, Host Terminal)
-  directly under the Customizations section in both the desktop/unfolded sidebar
-  and the top navigation of the phone layout.
-- **Top-Right Search & Sidebar Toggle Alignment**: Pushes the conversation
-  search and hide-sidebar toggle buttons to the top right corner of the
-  floating sidebar window card, keeping application branding separated on
-  the left.
-- **Sentence Case & Mobile Autocorrect**: Automatically sets and preserves
-  `autocapitalize="sentences"`, `autocorrect="on"`, `spellcheck="true"`, and
-  `autocomplete="on"` on the message input box so Android and mobile virtual
-  keyboards capitalize new sentences and automatically replace typos.
-- **Gemini-Style Floating Window Sidebar**: Wraps the sidebar navigation in
-  a floating frosted glass card featuring rounded corners, subtle border,
-  background blur (`backdrop-filter`), layered drop shadows, and soft ambient
-  backdrop lighting when displayed alongside conversations in desktop or
-  unfolded modes (while retaining native full-width styling on mobile).
-- **Clean Application Branding**: Strips `" CLI"` from the browser tab's
-  `<title>`, top-left header branding, and runtime `productName`, presenting a
-  clean, unified `"Antigravity"` title across the interface.
-- **Touch-Friendly Sidebar Scrolling**: Intercepts accidental drag-and-drop
-  conversation reordering on touch interactions and foldable displays, ensuring
-  smooth list scrolling while preserving desktop mouse-and-keyboard reordering.
-- **Custom User Styles**: Add any custom CSS styling directly to
-  `proxy/custom.css`. Styles are served with `no-cache` headers for immediate
-  application.
+### What is Included:
+1. **Developer Tools**:
+   - `vercel`: Official Vercel CLI for deployments, project linking, domain inspection, and secrets management.
+   - `skills`: The open agent skills ecosystem CLI from Vercel Labs (`skills.sh`).
+   - `add-mcp`: Tool for discovering and configuring Model Context Protocol servers.
+   - `mcp-remote`: Transport bridge for connecting to remote MCP endpoints over stdio.
+
+2. **Pre-configured Vercel MCP Server**:
+   - The official Vercel Model Context Protocol server (`https://mcp.vercel.com`) is pre-configured in `~/.gemini/config/mcp_config.json`.
+   - Gives the AI agent direct access to:
+     - `search_vercel_documentation`: Official docs search.
+     - `list_projects`, `get_project`: Inspect projects and settings.
+     - `list_deployments`, `get_deployment`, `get_deployment_events`: Diagnostic logs for builds and runtime errors.
+     - `query_web_analytics`: Web Analytics queries.
+     - `check_domain_status`, `check_domain_availability`: Custom domain management.
+
+3. **Packaged Antigravity Skills**:
+   The agent automatically discovers and leverages modular skills located in `~/.gemini/config/skills/`:
+   - `vercel-deploy`: Automated preview and production deployments with non-interactive flags (`vercel --prod --yes`).
+   - `vercel-cli`: Comprehensive CLI management guide for linking, environment variables (`vercel env pull/add`), and domains.
+   - `vercel-react-best-practices`: Performance optimization guidelines (RSC boundaries, dynamic imports, bundle size, Core Web Vitals).
+   - `next-best-practices`: Next.js App Router conventions, Cache Components (`use cache`, `cacheLife`, `cacheTag`), and Partial Prerendering (PPR).
+   - `vercel-ai-sdk`: Production AI development using Vercel AI SDK v6 (streaming, tool calling, multi-agent loops).
+   - `vercel-troubleshooting`: Step-by-step diagnostic runbook for 500 runtime errors, function timeouts, build failures, and rollbacks.
+   - `vercel-storage`: Integration recipes for Vercel Blob, Neon Postgres, and Upstash Redis.
+
+4. **Global Agent Guidelines (`AGENTS.md`)**:
+   - Global rules enforce non-interactive automation, prevent accidental `.vercel` directory commits, guide proper environment variable synchronization, and ensure safe secret management.
+
+5. **Instant CLI Authentication**:
+   - Set `VERCEL_TOKEN` in your container environment or `docker-compose.yml`. The container automatically provisions `~/.vercel/auth.json` on startup so all `vercel` CLI commands are pre-authenticated without interactive login prompts.
+
+---
+
+## 📱 Built-in Expo & EAS Mobile Development Integration
+
+The container provides full-stack mobile development support for **React Native, Expo, and EAS (Expo Application Services)**, turning your headless agent into a complete mobile development workstation without requiring local macOS, Xcode, or Android SDK installations.
+
+### Why EAS in Docker?
+- **Cloud Builds**: Heavy native compilation for iOS (`.ipa`) and Android (`.aab` / `.apk`) is offloaded to Expo Cloud via `eas build --platform all`. Docker remains lightweight while building real native apps.
+- **Remote Testing via Tunneling**: Run `npx expo start --tunnel` to generate a secure QR code in the Web Terminal that can be scanned by physical iOS/Android devices anywhere in the world.
+- **EAS Updates (OTA)**: Push instant bug fixes directly to user devices via `eas update` without waiting for App Store or Google Play review cycles.
+
+### What is Included:
+1. **Developer Tools**:
+   - `eas-cli`: Official CLI for EAS cloud builds, submissions, and credentials management.
+   - `npx expo`: Bundler, dev client, config plugin generator, and dependency alignment (`npx expo install --fix`).
+
+2. **Pre-configured Expo MCP Server**:
+   - Pre-configured in `~/.gemini/config/mcp_config.json`.
+   - Allows the AI agent to search official Expo documentation, monitor EAS cloud build progress, inspect build logs, and debug native configurations.
+
+3. **Packaged Mobile Skills**:
+   Discovered automatically under `~/.gemini/config/skills/`:
+   - `eas-build-and-deploy`: Setting up `eas.json`, non-interactive cloud builds (`eas build --platform all --non-interactive`), and store submission (`eas submit`).
+   - `expo-router-best-practices`: Universal file-based routing for mobile apps (Stack, Tabs, Modals, Drawer).
+   - `eas-update`: Over-the-air updates, branch/channel management, and instant rollbacks.
+   - `expo-troubleshooting`: Diagnosing EAS build failures, native config plugins in `app.json`, and credentials signing.
+
+4. **Authentication**:
+   - Provide `EXPO_TOKEN` in `docker-compose.yml` to enable non-interactive cloud builds and submissions.
+
+---
+
+## 🐳 Built-in Dokploy CLI, Skills & MCP Remote Management
+
+The container integrates native support for **[Dokploy](https://github.com/Dokploy/dokploy)** (and the official **[Dokploy CLI](https://github.com/Dokploy/cli)**), allowing both the user and the AI agent to manage self-hosted PaaS infrastructure, applications, compose stacks, and databases remotely.
+
+### What is Included:
+1. **Developer Tools**:
+   - `@dokploy/cli`: Official Dokploy CLI (`dokploy`) providing 400+ commands auto-generated from Dokploy OpenAPI specs for complete server management.
+   - `@dokploy/mcp`: Official Dokploy Model Context Protocol server exposing 500+ tools across 49 categories directly to AI agents.
+
+2. **Pre-configured Dokploy MCP Server**:
+   - Pre-configured in `~/.gemini/config/mcp_config.json`.
+   - Enables the AI agent to autonomously:
+     - Deploy, restart, and inspect web applications and compose stacks.
+     - Provision and manage databases (PostgreSQL, MySQL, MariaDB, MongoDB, Redis).
+     - Query deployment history, logs, domain status, and server health.
+
+3. **Packaged Antigravity Skill**:
+   - `dokploy`: Located in `~/.gemini/config/skills/dokploy/SKILL.md`. Automatically guides the AI agent with command syntax, `--json` formatting, environment configuration, and diagnostic workflows.
+
+4. **Global Agent Guidelines (`AGENTS.md`)**:
+   - Enforces structured JSON output (`dokploy <group> <action> --json`), non-interactive authentication, pre-flight verification (`dokploy verify`), and secret safety (`.dokploy` gitignore).
+
+5. **Instant CLI Authentication**:
+   - Provide `DOKPLOY_URL` and `DOKPLOY_API_KEY` in `docker-compose.yml` or container environment.
+   - The container automatically authenticates the CLI on startup and persists configuration in the volume, enabling immediate command execution without manual login.
+
+---
+
+## 🌐 Browserless MCP Integration
+
+The container provides built-in integration with the official hosted **Browserless Model Context Protocol (MCP) server** ([documentation](https://docs.browserless.io/mcp/browserless-mcp-server/setup)) for cloud browser automation, scraping, and web auditing:
+
+1. **Pre-configured Hosted MCP Server**:
+   - Pre-configured in `~/.gemini/config/mcp_config.json` pointing to `https://mcp.browserless.io/mcp`.
+   - Bridges communication over stdio using `browserless-mcp` (powered by `mcp-remote`).
+   - Exposes 14 tools to the AI agent across three categories:
+     - **Browser Agent**: Stateful browser agent (`browserless_agent`) driving multi-turn sessions (clicks, typing, navigation, DOM snapshots).
+     - **REST API Tools**: Fast single-turn execution for `browserless_smartscraper` (cascading scraping with CAPTCHA solving), `browserless_function` (custom Puppeteer JS execution), `browserless_export` (PDFs, screenshots, offline HTML/ZIP), `browserless_search`, `browserless_map` (sitemaps/links), and `browserless_performance` (Lighthouse audits).
+     - **Account Tools**: Read-only observability for `browserless_account`, `browserless_usage`, `browserless_logs`, and `browserless_sessions`.
+
+2. **Authentication Options**:
+   - **API Token**: Set `BROWSERLESS_TOKEN` (or `BROWSERLESS_API_KEY`) in your environment. The bridge automatically sends `Authorization: Bearer <token>` without requiring OAuth prompts.
+   - **OAuth Sign-in**: If no token is provided, the hosted server initiates standard Browserless account OAuth.
+   - **Regional Routing**: Configure `BROWSERLESS_API_URL` to route requests to European endpoints (`https://production-lon.browserless.io` or `https://production-ams.browserless.io`).
+
+3. **Packaged Antigravity Skill**:
+   - `browserless`: Located in `~/.gemini/config/skills/browserless/SKILL.md`. Automatically guides the AI agent on tool selection, stateful session handling (`keepSessionAlive: true`), unit conservation, and scraping strategies.
+
+4. **Global Agent Guidelines (`AGENTS.md`)**:
+   - Enforces best practices for tool selection hierarchy, session lifecycle closure, and credential protection.
+
+---
+
+## 🔍 Built-in REA (Reverse Engineer Anything) Tools, Skills & MCP Integration
+
+The container provides native out-of-the-box support for **[REA](https://rea.tools)** ([`morluto/rea`](https://github.com/morluto/rea)), enabling the AI agent to deconstruct, trace, and recreate functionality from compiled software, JavaScript/Electron bundles, and binary artifacts without source code.
+
+### What is Included:
+1. **Developer Tools**:
+   - `rea-agents`: Official REA CLI suite for direct static inspection, unpacking, and reverse engineering analysis.
+   - Pre-installed globally in the container for immediate access from the Web Terminal and automated scripts.
+
+2. **Pre-configured REA MCP Server**:
+   - Pre-configured in `~/.gemini/config/mcp_config.json` via `rea-agents`.
+   - Empowers the AI agent to:
+     - Analyze unpacked JavaScript and Electron applications (`.asar`, preload scripts, IPC channels, sourcemaps).
+     - Inspect package container structures (ZIP, ASAR, APK, IPA).
+     - Query symbol references, strings, and structures in native binary artifacts.
+
+3. **Packaged Antigravity Skill**:
+   - `rea`: Located in `~/.gemini/config/skills/rea/SKILL.md`. Automatically guides the AI agent with extraction recipes, command syntax (`npx -y rea-agents@latest analyze-javascript-application ... --json`), and the three-stage *Decompile $\rightarrow$ Understand $\rightarrow$ Recreate* workflow.
+
+4. **Global Agent Guidelines (`AGENTS.md`)**:
+   - Enforces structured JSON output (`--json`), Evidence v2 standards (explicit confidence ratings and verified facts), clean-room reimplementation, and safe workspace practices.
+
+---
+
+## 🤖 Anthropic Claude Code CLI Integration
+
+The container includes Anthropic's **[Claude Code CLI](https://github.com/anthropics/claude-code)** (`@anthropic-ai/claude-code`), an agentic coding assistant that lives in your terminal, understands your codebase, and helps you code faster through natural language.
+
+### What is Included:
+1. **Pre-installed CLI (`claude`)**:
+   - Built into the container image and available system-wide in `PATH`.
+   - Access it interactively via the **Host Web Terminal** (`/terminal/`) or **VS Code Web IDE Terminal** (`/ide/`).
+   - Supports background agent management (`claude agents`, `claude attach <id>`) and MCP tool integration (`claude mcp`).
+
+2. **Automated & Non-Interactive Commands**:
+   - Run scripted queries or subagent coding tasks headlessly with `-p` / `--print`:
+     ```bash
+     claude -p "Explain how authentication works in this repository"
+     ```
+   - Pipe diffs and command outputs directly into Claude:
+     ```bash
+     git diff | claude -p "Review this diff for security or logic issues"
+     ```
+
+3. **Persistent Authentication & State**:
+   - Configured to persist auth tokens, sessions, and history in `~/.gemini/claude` and `~/.gemini/claude.json` across container restarts.
+   - Automatically authenticates headless runs when `ANTHROPIC_API_KEY` is provided in `.env` or Compose environment variables.
+
+4. **Packaged Antigravity Skill & Agent Guidelines**:
+   - `claude-code`: Located in `~/.gemini/config/skills/claude-code/SKILL.md` for guided multi-agent pairing and CLI execution.
+   - Updated `AGENTS.md` rules with non-interactive CLI patterns and workspace safety.
+
+---
+
+## ☁️ Antigravity Remote Cloud Setup (`scripts/cloud-setup.sh`)
+
+When running inside **Google Antigravity Remote Cloud** (without root/sudo privileges), use [scripts/cloud-setup.sh](scripts/cloud-setup.sh) to provision user-space tooling (`~/.local/bin`), MCP wrappers, skills, and rules in seconds.
+
+### Usage
+
+```bash
+# Run with default profiles (web, expo, python)
+bash scripts/cloud-setup.sh
+
+# Install specific project profiles
+bash scripts/cloud-setup.sh --profiles web,flutter
+bash scripts/cloud-setup.sh --profiles unity,rust
+
+# Auto-detect profiles from files in the current workspace
+bash scripts/cloud-setup.sh --auto
+
+# Install all available profiles
+bash scripts/cloud-setup.sh --all
+
+# List available profiles
+bash scripts/cloud-setup.sh --list
+
+# Or run directly via curl
+curl -fsSL https://raw.githubusercontent.com/tamdinh/antigravity-docker/main/scripts/cloud-setup.sh | bash -s -- --profiles web,unity
+```
+
+### Auto-Loaded `cloud.env`, GCP Secret Manager & Profile Resolution
+- Automatically loads `/home/antigravity/upload/cloud.env`, `/home/antigravity/upload/.env`, `./cloud.env`, or `./.env` and persists sourcing in `~/.bashrc` and `~/.profile`.
+- **Google Cloud Secret Manager (`GCP_SA_KEY`)**: When `GCP_SA_KEY` is set (file path, raw JSON, or base64 Service Account JSON with `roles/secretmanager.secretAccessor`), `scripts/cloud-setup.sh` installs `~/.local/bin/load-gcp-secrets` and automatically pulls all secrets from Secret Manager into the environment (supports single-value secrets, multi-line `.env` secrets, flat JSON, and nested service JSON) without writing plaintext secrets to disk.
+- Profile priority: CLI flags (`--profiles`, `--auto`, `--all`) $\rightarrow$ `CLOUD_PROFILES` env var $\rightarrow$ default (`web,expo,python`).
+
+#### Recommended Secret Manager JSON + `cloud.env` Split
+Keep sensitive tokens in a single **Google Cloud Secret Manager** secret using structured JSON (automatically mapped to environment variables by `load-gcp-secrets`):
+
+```json
+{
+  "github": { "token": "ghp_xxxx" },
+  "vercel": { "token": "vercel_xxxx" },
+  "cloudflare": { "token": "cf_xxxx" },
+  "expo": { "token": "expo_xxxx" },
+  "unity": {
+    "id": "xxxx",
+    "secret": "xxxx",
+    "email": "you@example.com",
+    "password": "xxxx",
+    "license": "<base64-of-Unity_lic.ulf>"
+  },
+  "admob": {
+    "client_id": "xxxx.apps.googleusercontent.com",
+    "client_secret": "GOCSPX-xxxx",
+    "refresh_token": "1//0xxxx",
+    "publisher_id": "pub-xxxx"
+  },
+  "anthropic_api_key": "sk-ant-xxxx",
+  "dokploy_api_key": "dokploy_xxxx",
+  "browserless_token": "xxxx"
+}
+```
+
+> [!NOTE]
+> - **Unused or missing keys**: You can either **delete** unused keys (recommended to keep the JSON clean) or leave them as `""` / `null` (`load-gcp-secrets` automatically skips empty and `null` values). Do **not** leave placeholder strings like `"xxxx"` in place, as they will be exported as literal values.
+> - **Unity `.ulf` license**: Because Unity license files are multi-line XML, encode them as single-line base64 before pasting into JSON (`base64 -w 0 Unity_lic.ulf` on Linux or `base64 -i Unity_lic.ulf` on macOS). `load-gcp-secrets` automatically detects and decodes base64 XML back to `UNITY_LICENSE`.
+
+Keep non-sensitive project configuration in `cloud.env` / `.env` so it is easy to edit without updating Secret Manager:
+
+```dotenv
+GCP_SA_KEY=/home/antigravity/upload/gcp-sa.json
+CLOUD_PROFILES=web,expo,python
+GIT_USER_NAME=Tam Dinh
+GIT_USER_EMAIL=tamdinh@gmail.com
+VERCEL_ORG_ID=team_xxxx
+VERCEL_PROJECT_ID=prj_xxxx
+CLOUDFLARE_ACCOUNT_ID=xxxx
+ADMOB_PUBLISHER_ID=pub-xxxx
+DOKPLOY_URL=https://panel.yourdomain.com
+```
+
+### Available Profiles (`scripts/profiles/*.sh`)
+
+| Profile | Auto-Detect Trigger | Tools Installed |
+| :--- | :--- | :--- |
+| `web` | `package.json` | `bun`, `pnpm`, `yarn`, `vercel`, `wrangler`, `@dokploy/cli`, `@dokploy/mcp` |
+| `expo` | `app.json` or `"expo"` in `package.json` | `eas-cli` |
+| `python` | `pyproject.toml`, `requirements.txt`, `setup.py` | `uv`, `poetry`, `pipenv`, `virtualenv` |
+| `flutter` | `pubspec.yaml` | Flutter SDK (`stable`) & Dart (rootless in `~/.local/share/flutter`) |
+| `java` | `pom.xml`, `build.gradle`, `build.gradle.kts` | SDKMAN + Temurin JDK 21, Maven, Gradle |
+| `rust` | `Cargo.toml` | `rustup`, `cargo`, `clippy`, `rustfmt` |
+| `unity` | `ProjectSettings/ProjectVersion.txt` | Unity CLI standalone binary (`~/.local/bin/unity`) |
+| `admob` | *(manual / `CLOUD_PROFILES`)* | `admob-mcp` (`jerry2247/admob-mcp`, Full Read/Write AdMob API MCP server) |
+
+---
+
+## ⚡ Built-in Cloudflare Pages & Wrangler Integration
+
+The `web` profile and core MCP setup enable the AI agent to build and deploy static sites, SPAs, and web applications directly to **Cloudflare Pages**:
+
+1. **Developer Tools**:
+   - `wrangler`: Official Cloudflare Workers & Pages CLI installed globally via the `web` profile.
+   - `cloudflare-mcp`: Wrapper script in `~/.local/bin/cloudflare-mcp` connecting to Cloudflare's unified MCP server (`https://mcp.cloudflare.com/mcp`) via `mcp-remote`, automatically attaching `Authorization: Bearer $CLOUDFLARE_API_TOKEN` when set.
+2. **Packaged Antigravity Skill & Guidelines**:
+   - `cloudflare-pages-deploy`: Located in `~/.gemini/config/skills/cloudflare-pages-deploy/SKILL.md`. Covers building, creating projects (`wrangler pages project create`), production/preview deployments (`wrangler pages deploy`), and verification.
+   - `AGENTS.md`: Enforces non-interactive `wrangler` flags, `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` usage, and ignoring `.wrangler` / `.dev.vars`.
+
+---
+
+## 🎮 Unity CLI Integration (`unity` profile)
+
+The `unity` profile installs the standalone **[Unity CLI](https://docs.unity.com/en-us/unity-cli/use-unity-cli)** (`unity`) for managing Unity Editors, platform modules, and projects in terminal and CI/agent workflows:
+
+1. **Rootless Installation**:
+   - Installs `~/.local/bin/unity` via `curl -fsSL https://unity.com/install.sh | bash` (and updates via `unity self-update`).
+2. **Headless Authentication**:
+   - Set `UNITY_SERVICE_ACCOUNT_ID` and `UNITY_SERVICE_ACCOUNT_SECRET` in `cloud.env` or `.env` for unattended service account authentication.
+   - Pass `--no-cloud` (or `UNITY_NO_CLOUD=1`) when creating local-only projects.
+3. **Packaged Antigravity Skill & Guidelines**:
+   - `unity-cli`: Located in `~/.gemini/config/skills/unity-cli/SKILL.md`. Guides the agent on `--format json --no-pager`, `--accept-eula --yes`, `unity doctor`, and service account auth.
+
+---
+
+## 💰 Google AdMob MCP Integration (`admob` profile)
+
+The `admob` profile installs **[`jerry2247/admob-mcp`](https://github.com/jerry2247/admob-mcp)** into `~/.local/share/admob-mcp`, creates the `~/.local/bin/admob-mcp` wrapper, and registers `admob` in `~/.gemini/config/mcp_config.json` for full AdMob API management:
+
+1. **Capabilities (Full Read & Write)**:
+   - **Read & Reporting**: List accounts, apps, ad units, ad sources, adapters, ad unit mappings, mediation groups; generate Network, Mediation, and Campaign reports.
+   - **Write (`v1beta`, with `dryRun` + confirmation)**: Create apps, ad units, ad unit mappings, mediation groups (and updates), and A/B experiments. *(Note: Google gates some `v1beta` mediation write endpoints behind account allowlisting.)*
+2. **One-Time OAuth Setup for Headless Cloud**:
+   - In Google Cloud Console, enable **AdMob API** (`admob.googleapis.com`) and create a **Desktop app** OAuth 2.0 Client ID.
+   - Run `node ~/.local/share/admob-mcp/dist/index.js auth` once locally (with `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` exported) to obtain your refresh token from `~/.config/admob-mcp/credentials.json`.
+   - Add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ADMOB_REFRESH_TOKEN`, and optionally `ADMOB_PUBLISHER_ID` to `cloud.env` / `.env`.
+   - To lock down to read-only at any time, set `ADMOB_READONLY=1`.
+3. **Packaged Antigravity Skill & Guidelines**:
+   - `admob`: Located in `~/.gemini/config/skills/admob/SKILL.md`.
+   - `AGENTS.md`: Enforces `dryRun: true` and explicit user confirmation before any write operation.
+
+---
+
+## 🧬 Zword Static Analysis & Decompilation (`zword` & `zword-mcp`)
+
+The root `Dockerfile` and `scripts/cloud-setup.sh` pre-install **[`sai2fast/zword`](https://github.com/sai2fast/zword)** (`zword` CLI and `zword-mcp` server) from official SHA-256-verified GitHub releases:
+
+1. **Pre-installed Binaries**:
+   - `zword`: Command-line static analysis tool emitting structured JSON on stdout.
+   - `zword-mcp`: Pre-configured in `~/.gemini/config/mcp_config.json` with `--tools compact` for token-efficient decompilation, cross-references (`xrefs`, `callers`, `callees`), emulation, and dynamic tool discovery (`discover_tools` / `invoke_tool`).
+2. **Antigravity Remote Cloud Fallback**:
+   - Because Antigravity Remote Agents only mount Marketplace MCP plugins (ignoring local stdio `mcp_config.json`), the `zword` skill and `AGENTS.md` rules automatically instruct the agent to invoke the `zword` CLI directly via terminal (using `--store /tmp/zword-store` to keep Git workspaces clean).
+3. **Claude Code CLI MCP & Docker**:
+   - **Claude Code CLI**: `scripts/cloud-setup.sh` registers `zword` in Claude Code user scope (`~/zword/store` and `~/zword/samples`) when `claude` is installed.
+   - **Docker**: `scripts/fork/init.sh` merges `zword` (along with all other servers from `customizations/mcp_config.json`) into existing Docker volumes automatically.
+4. **Packaged Antigravity Skill & Guidelines**:
+   - `zword`: Located in `~/.gemini/config/skills/zword/SKILL.md` and `AGENTS.md`.
 
 ---
 
@@ -305,44 +616,23 @@ To disable blocking and allow all telemetry, set `BLOCK_TELEMETRY=false` in your
 
 ---
 
-## 📦 Image Variants (`slim` vs `latest`)
+## 🛠️ Building & Pushing the Container
 
-`antigravity-docker` provides two image targets from the same multi-stage
-`Dockerfile`. **Using `jklinker/antigravity:slim` is recommended** for most
-deployments:
-
-| Tag | Target | Uncompressed Size | Included |
-| :--- | :--- | :--- | :--- |
-| `jklinker/antigravity:slim` | `slim` *(recommended)* | ~800 MB | Core headless dev environment (~62% smaller): Antigravity CLI (`agy`), Node.js 26 (`npm`, `bun`), Python 3 (`venv`, standalone `uv`), `git`, `openssh-client`, `curl`, `jq`, and the Bun/Hono web gateway. Omits `code-server`, `ttyd`, `build-essential`, `-dev` headers, interactive editors/shells, and redundant package managers (`ENABLE_IDE=false` and `ENABLE_TERMINAL=false` by default). |
-| `jklinker/antigravity:latest` | `full` | ~2.1 GB | Adds C/C++ build toolchain (`build-essential`, `-dev` headers), extra package managers (`pnpm`, `yarn`, `poetry`, `pipenv`, `virtualenv`, `pip`), interactive shells/editors (`zsh`, `tmux`, `vim`, `nano`), VS Code Web IDE (`code-server`), and Host Web Terminal (`ttyd`). |
-
----
-
-## 🛠️ Building & Pushing to Docker Hub
-
-### Build & Tag Locally
-
-**1. Build the `slim` image (`--target slim`):**
+The container image is automatically built and published to GitHub Container Registry on pushes to `main`:
 ```bash
-docker build --target slim -t jklinker/antigravity:slim .
+docker pull ghcr.io/tamdinh/antigravity-docker:latest
 ```
 
-**2. Build the full `latest` image (default `full` stage, layers on top of
-`slim`):**
-```bash
-docker build --target full -t jklinker/antigravity:latest .
-```
+If you want to build the Docker image locally from source:
 
-**3. Push both tags to Docker Hub:**
 ```bash
-docker push jklinker/antigravity:slim
-docker push jklinker/antigravity:latest
+docker build -t ghcr.io/tamdinh/antigravity-docker:latest .
 ```
 
 > [!TIP]
-> **Multi-Platform Build (`linux/amd64` + `linux/arm64`)**: To build and push
-> both variants for multiple architectures using Docker Buildx:
+> **Multi-Platform Build**: To build and push for multiple architectures (such
+> as `linux/amd64` and `linux/arm64` for Apple Silicon or ARM servers) using
+> Docker Buildx:
 > ```bash
-> docker buildx build --platform linux/amd64,linux/arm64 --target slim -t jklinker/antigravity:slim --push .
-> docker buildx build --platform linux/amd64,linux/arm64 --target full -t jklinker/antigravity:latest --push .
+> docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/tamdinh/antigravity-docker:latest --push .
 > ```

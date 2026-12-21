@@ -7,17 +7,17 @@ const { execFileSync } = require('node:child_process');
 
 test('Browserless Hosted MCP Server Integration', async (t) => {
     const rootDir = path.resolve(__dirname, '..');
-    const dockerfilePath = path.join(rootDir, 'Dockerfile.fork');
+    const dockerfilePath = path.join(rootDir, 'Dockerfile');
     const entrypointPath = path.join(rootDir, 'scripts', 'fork', 'init.sh');
     const scriptPath = path.join(rootDir, 'scripts', 'fork', 'browserless-mcp.sh');
     const customizationsDir = path.join(rootDir, 'customizations');
-    const dockerComposePath = path.join(rootDir, 'docker-compose.fork.yml');
+    const dockerComposePath = path.join(rootDir, 'docker-compose.yml');
 
-    await t.test('Fork Dockerfile installs the Browserless helper with executable permissions', () => {
+    await t.test('Dockerfile installs the Browserless helper with executable permissions', () => {
         const dockerfileContent = fs.readFileSync(dockerfilePath, 'utf8');
         assert.ok(
             dockerfileContent.includes('COPY scripts/fork/ /usr/local/share/antigravity/fork/'),
-            'Fork Dockerfile must copy fork-specific helper scripts'
+            'Dockerfile must copy project helper scripts'
         );
         assert.ok(
             dockerfileContent.includes('/usr/local/bin/browserless-mcp'),
@@ -30,7 +30,7 @@ test('Browserless Hosted MCP Server Integration', async (t) => {
         const scriptContent = fs.readFileSync(scriptPath, 'utf8');
         const dockerfileContent = fs.readFileSync(dockerfilePath, 'utf8');
         assert.ok(scriptContent.startsWith('#!/usr/bin/env bash'), 'fork Browserless helper must have a Bash shebang');
-        assert.ok(dockerfileContent.includes('chmod +x /usr/local/share/antigravity/fork/*.sh'), 'Fork Dockerfile must mark helper scripts executable in the image');
+        assert.ok(dockerfileContent.includes('chmod +x /usr/local/share/antigravity/fork/*.sh'), 'Dockerfile must mark helper scripts executable in the image');
         assert.ok(scriptContent.includes('mcp-remote'), 'Script must invoke mcp-remote');
         assert.ok(scriptContent.includes('https://mcp.browserless.io/mcp'), 'Script must default to https://mcp.browserless.io/mcp');
         assert.ok(scriptContent.includes('BROWSERLESS_TOKEN'), 'Script must check BROWSERLESS_TOKEN');
@@ -121,9 +121,9 @@ test('Browserless Hosted MCP Server Integration', async (t) => {
         fs.rmSync(tempBase, { recursive: true, force: true });
     });
 
-    await t.test('fork Compose override exposes Browserless environment variables', () => {
+    await t.test('Compose configuration exposes Browserless environment variables', () => {
         const composeContent = fs.readFileSync(dockerComposePath, 'utf8');
-        assert.ok(composeContent.includes('BROWSERLESS_TOKEN'), 'docker-compose.fork.yml must include BROWSERLESS_TOKEN');
-        assert.ok(composeContent.includes('BROWSERLESS_API_URL'), 'docker-compose.fork.yml must include BROWSERLESS_API_URL');
+        assert.ok(composeContent.includes('BROWSERLESS_TOKEN'), 'docker-compose.yml must include BROWSERLESS_TOKEN');
+        assert.ok(composeContent.includes('BROWSERLESS_API_URL'), 'docker-compose.yml must include BROWSERLESS_API_URL');
     });
 });

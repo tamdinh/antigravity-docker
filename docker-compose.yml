@@ -1,22 +1,55 @@
 services:
   antigravity:
-    image: jklinker/antigravity:slim
+    image: ghcr.io/tamdinh/antigravity-docker:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: antigravity
+    command: ["daemon"]
     privileged: true
     restart: unless-stopped
     ports:
       - "4400:4400"
     environment:
-      - PUID=1000
-      - PGID=1000
-      - RC_NAME=server-agent
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - RC_NAME=${RC_NAME:-server-agent}
       - AGY_PORT=4400
       - AUTH_PASSWORD=${AUTH_PASSWORD:-}
-      - GIT_USER_NAME=${GIT_USER_NAME:-Tam Dinh}
-      - GIT_USER_EMAIL=${GIT_USER_EMAIL:-tamdinh@gmail.com}
-      - BLOCK_TELEMETRY=true
+      - BLOCK_TELEMETRY=${BLOCK_TELEMETRY:-true}
+      - ENABLE_IDE=${ENABLE_IDE:-true}
+      - ENABLE_TERMINAL=${ENABLE_TERMINAL:-true}
+      - TERMINAL_MODE=${TERMINAL_MODE:-auto}
+      - TRUST_PROXY=${TRUST_PROXY:-false}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+      - HOST_SSH_USER=${HOST_SSH_USER:-}
+      - HOST_SSH_HOST=${HOST_SSH_HOST:-host.docker.internal}
+      - HOST_SSH_PORT=${HOST_SSH_PORT:-22}
+      - HOST_SSH_DIR=${HOST_SSH_DIR:-}
+      - GIT_USER_NAME=${GIT_USER_NAME:-}
+      - GIT_USER_EMAIL=${GIT_USER_EMAIL:-}
+      - SSH_PRIVATE_KEY=${SSH_PRIVATE_KEY:-}
+      - GH_TOKEN=${GH_TOKEN:-}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - VERCEL_TOKEN=${VERCEL_TOKEN:-}
+      - VERCEL_ORG_ID=${VERCEL_ORG_ID:-}
+      - VERCEL_PROJECT_ID=${VERCEL_PROJECT_ID:-}
+      - EXPO_TOKEN=${EXPO_TOKEN:-}
+      - DOKPLOY_URL=${DOKPLOY_URL:-}
+      - DOKPLOY_API_KEY=${DOKPLOY_API_KEY:-}
+      - BROWSERLESS_TOKEN=${BROWSERLESS_TOKEN:-}
+      - BROWSERLESS_API_URL=${BROWSERLESS_API_URL:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
     volumes:
-      - ./workspace:/workspace
-      - ./data/gemini:/home/developer/.gemini
-      - ./data/ssh:/home/developer/.ssh
-      - ./data/gitconfig:/home/developer/.gitconfig
+      - antigravity-workspace:/workspace
+      - antigravity-gemini:/home/developer/.gemini
+      - antigravity-ssh:/home/developer/.ssh
+    networks:
+      - default
+
+volumes:
+  antigravity-workspace:
+  antigravity-gemini:
+  antigravity-ssh:

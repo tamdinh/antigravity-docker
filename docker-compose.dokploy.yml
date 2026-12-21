@@ -3,7 +3,7 @@ services:
     image: ghcr.io/tamdinh/antigravity-docker:latest
     build:
       context: .
-      dockerfile: Dockerfile.fork
+      dockerfile: Dockerfile
     command: ["daemon"]
     privileged: true
     restart: unless-stopped

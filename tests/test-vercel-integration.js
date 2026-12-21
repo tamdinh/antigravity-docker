@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const { execFileSync } = require('node:child_process');
 
 test('Vercel & Expo EAS Tools & Customizations Integration', async (t) => {
     const rootDir = path.resolve(__dirname, '..');
@@ -11,8 +12,7 @@ test('Vercel & Expo EAS Tools & Customizations Integration', async (t) => {
     const customizationsDir = path.join(rootDir, 'customizations');
 
     await t.test('Dockerfile installs Vercel, Expo EAS, and AI agent tooling', () => {
-        const forkPath = path.join(rootDir, 'Dockerfile.fork');
-        const dockerfileContent = (fs.existsSync(forkPath) ? fs.readFileSync(forkPath, 'utf8') + '\n' : '') + fs.readFileSync(dockerfilePath, 'utf8');
+        const dockerfileContent = fs.readFileSync(dockerfilePath, 'utf8');
         assert.ok(dockerfileContent.includes('vercel'), 'Dockerfile must install vercel CLI');
         assert.ok(dockerfileContent.includes('eas-cli'), 'Dockerfile must install eas-cli');
         assert.ok(dockerfileContent.includes('skills'), 'Dockerfile must install skills CLI');
@@ -126,7 +126,7 @@ test('Vercel & Expo EAS Tools & Customizations Integration', async (t) => {
         }
         `;
 
-        require('node:child_process').execSync(`node -e '${mergeCode}' "${existingMcpFile}"`);
+        execFileSync('node', ['-e', mergeCode, existingMcpFile]);
 
         const mergedMcp = JSON.parse(fs.readFileSync(existingMcpFile, 'utf8'));
         assert.ok(mergedMcp.mcpServers["custom-tool"], 'User-defined server must be preserved');
