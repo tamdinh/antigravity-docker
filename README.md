@@ -523,11 +523,13 @@ DOKPLOY_URL=https://panel.yourdomain.com
 | `web` | `package.json` | `bun`, `pnpm`, `yarn`, `vercel`, `wrangler`, `@dokploy/cli`, `@dokploy/mcp` |
 | `expo` | `app.json` or `"expo"` in `package.json` | `eas-cli` |
 | `python` | `pyproject.toml`, `requirements.txt`, `setup.py` | `uv`, `poetry`, `pipenv`, `virtualenv` |
-| `flutter` | `pubspec.yaml` | Flutter SDK (`stable`) & Dart (rootless in `~/.local/share/flutter`) |
+| `flutter` | `pubspec.yaml` | Flutter SDK (`stable`) & Dart (rootless; `flutter`/`dart` symlinked into `~/.local/bin`) |
 | `java` | `pom.xml`, `build.gradle`, `build.gradle.kts` | SDKMAN + Temurin JDK 21, Maven, Gradle |
 | `rust` | `Cargo.toml` | `rustup`, `cargo`, `clippy`, `rustfmt` |
 | `unity` | `ProjectSettings/ProjectVersion.txt` | Unity CLI standalone binary (`~/.local/bin/unity`) |
 | `admob` | *(manual / `CLOUD_PROFILES`)* | `admob-mcp` (`jerry2247/admob-mcp`, Full Read/Write AdMob API MCP server) |
+
+**Dart on PATH for plugins/MCP servers:** the Flutter profile links `flutter` and `dart` into `~/.local/bin`, which is on PATH for the Antigravity CLI and IDE extension hosts even when they do not source `~/.bashrc`. After running the profile, restart the CLI/IDE (or reload the window) so MCP servers pick up the updated PATH. The Flutter SDK bundles Dart, so no separate Dart installation is required. If `dart` is still missing, run `command -v dart` and check that `~/.local/share/flutter/bin/dart` exists.
 
 ---
 
