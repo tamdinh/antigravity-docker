@@ -52,6 +52,7 @@ const {
 } = require('./lib/proxy.js');
 const { defaultManager: modelsManager, maskApiKey } = require('./lib/models-manager.js');
 const { createGoogleLoginManager } = require('./lib/google-login.js');
+const { getHubBootstrapToken } = require('./lib/hub-bootstrap.js');
 
 const googleLoginManager = createGoogleLoginManager();
 
@@ -270,9 +271,20 @@ app.post('/__auth/login', async (c) => {
         const safeRedirect = (redirectTarget.startsWith('/') && !redirectTarget.startsWith('//'))
             ? redirectTarget
             : '/?useWebSocket=true';
+        let finalRedirect = safeRedirect;
+        let spaPath = '';
+        try {
+            spaPath = new URL(safeRedirect, 'http://gateway.local').pathname;
+        } catch (error) {}
+        if (isSpaRoute(spaPath)) {
+            const bootstrapToken = await getHubBootstrapToken({ port: AGY_HUB_PORT });
+            if (bootstrapToken) {
+                finalRedirect = `${safeRedirect.split('#')[0]}#t=${encodeURIComponent(bootstrapToken)}`;
+            }
+        }
 
         c.header('Set-Cookie', `antigravity_session=${sessionToken}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax${secureFlag}`);
-        return c.redirect(safeRedirect, 302);
+        return c.redirect(finalRedirect, 302);
     } else {
         recordFailedAttempt(clientIp);
         const redirectTarget = params.get('redirect') || c.req.query('redirect') || '';
@@ -330,6 +342,19 @@ function rejectCrossOriginGoogleLogin(c) {
     if (isSameOriginRequest(c)) return null;
     return c.json({ error: 'Cross-origin Google sign-in requests are not allowed.' }, 403, { 'Cache-Control': 'no-store' });
 }
+
+app.post('/__auth/verify', async (c) => {
+    const originError = rejectCrossOriginGoogleLogin(c);
+    if (originError) return originError;
+    const parsed = await readGoogleLoginBody(c);
+    if (parsed.error) return parsed.error;
+    if (!getAuthPassword()) {
+        return c.json({ error: 'Gateway password is not configured.' }, 400, { 'Cache-Control': 'no-store' });
+    }
+    const authError = validateGoogleLoginRequest(c, parsed.body.password);
+    if (authError) return authError;
+    return c.json({ verified: true }, 200, { 'Cache-Control': 'no-store' });
+});
 
 app.post('/__auth/google/start', async (c) => {
     const originError = rejectCrossOriginGoogleLogin(c);

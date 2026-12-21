@@ -355,7 +355,7 @@ test('Security - Web Gateway Hardening & SSRF Prevention', async (t) => {
     await t.test('entrypoint.sh unsets AUTH_PASSWORD before launching agy, restricts credential file modes, and guards workspace proxy override behind DEV_MODE', () => {
         const entrypointContent = fs.readFileSync(path.join(__dirname, '../entrypoint.sh'), 'utf8');
         assert.match(entrypointContent, /chmod 600 "\$TOKEN_FILE" "\$GEMINI_DIR\/config\/custom_models\.json"/, 'entrypoint.sh must enforce 0600 on sensitive token/model files');
-        assert.match(entrypointContent, /unset AUTH_PASSWORD[\s\S]*?exec gosu "\$DEVELOPER_USER" agy --remote-control --remote-control-name "\$INSTANCE_NAME" --hub/, 'entrypoint.sh must unset AUTH_PASSWORD before exec agy');
+        assert.match(entrypointContent, /unset AUTH_PASSWORD[\s\S]*?exec gosu "\$DEVELOPER_USER" bun \/usr\/local\/bin\/lib\/hub-launcher\.js --remote-control --remote-control-name "\$INSTANCE_NAME" --hub/, 'entrypoint.sh must unset AUTH_PASSWORD before launching the Hub token capture wrapper');
         assert.equal(
             entrypointContent.includes('[ -f "/workspace/antigravity-docker/proxy/lib/proxy.js" ]'),
             false,

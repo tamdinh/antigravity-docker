@@ -4,6 +4,7 @@ set -e
 DEVELOPER_USER="developer"
 GEMINI_DIR="/home/${DEVELOPER_USER}/.gemini"
 TOKEN_FILE="${GEMINI_DIR}/jetski-standalone-oauth-token"
+BOOTSTRAP_TOKEN_FILE="${GEMINI_DIR}/antigravity-cli/bootstrap_token"
 WORKSPACE_DIR="/workspace"
 
 # Instance name and target port
@@ -347,6 +348,9 @@ case "$1" in
 
         export AGY_PORT="${TARGET_PORT}"
         export AGY_HUB_PORT="${AGY_HUB_PORT}"
+        export AGY_BOOTSTRAP_TOKEN_FILE="${BOOTSTRAP_TOKEN_FILE}"
+        export AGY_HUB_DISCOVERY_FILE="${AGY_HUB_DISCOVERY_FILE:-${GEMINI_DIR}/antigravity-cli/daemon/hub_${AGY_HUB_PORT}.json}"
+        rm -f "$AGY_BOOTSTRAP_TOKEN_FILE"
         export TRANSLATION_PORT="${TRANSLATION_PORT:-4405}"
 
         # Enable translation proxy by default so model tier overrides (e.g. pro -> Argon)
@@ -430,8 +434,8 @@ case "$1" in
 
         cd "$WORKSPACE_DIR"
 
-        # Launch agy directly with explicit hub port and remote control
-        exec gosu "$DEVELOPER_USER" agy --remote-control --remote-control-name "$INSTANCE_NAME" --hub --hub-port "$AGY_HUB_PORT"
+        # Launch the Hub through a wrapper that captures and protects its one-time browser bootstrap token
+        exec gosu "$DEVELOPER_USER" bun /usr/local/bin/lib/hub-launcher.js --remote-control --remote-control-name "$INSTANCE_NAME" --hub --hub-port "$AGY_HUB_PORT"
         ;;
 
     *)

@@ -24,8 +24,8 @@ test('Hub Port Configuration & --hub-port Flag Integration', async (t) => {
         assert.ok(setupMatch, 'entrypoint.sh setup mode must pass --hub-port "$AGY_HUB_PORT"');
 
         // Match daemon mode agy execution with --hub and --hub-port
-        const daemonMatch = entrypointContent.match(/daemon\)[\s\S]*?exec gosu "\$DEVELOPER_USER" agy --remote-control[^\n]*--hub --hub-port "\$AGY_HUB_PORT"/);
-        assert.ok(daemonMatch, 'entrypoint.sh daemon mode must pass --hub and --hub-port "$AGY_HUB_PORT"');
+        const daemonMatch = entrypointContent.match(/daemon\)[\s\S]*?exec gosu "\$DEVELOPER_USER" bun \/usr\/local\/bin\/lib\/hub-launcher\.js --remote-control[^\n]*--hub --hub-port "\$AGY_HUB_PORT"/);
+        assert.ok(daemonMatch, 'entrypoint.sh must run hub-launcher.js with --hub-port "$AGY_HUB_PORT"');
     });
 
     await t.test('entrypoint.sh writes AGY_HUB_PORT directly to port and address files', () => {

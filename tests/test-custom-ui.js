@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const os = require('node:os');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -9,9 +10,28 @@ test('Custom UI, Viewport & Foldable Layout', async (t) => {
     const TEST_PROXY_PORT = 16888;
     const TEST_TARGET_PORT = 16889;
     const TEST_PASSWORD = 'test-custom-ui-pass';
+    const bootstrapDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-bootstrap-test-'));
+    const bootstrapTokenFile = path.join(bootstrapDir, 'bootstrap_token');
+    const hubDiscoveryFile = path.join(bootstrapDir, 'hub.json');
+    fs.writeFileSync(bootstrapTokenFile, 'bootstrap-test-token\n', { mode: 0o600 });
+    fs.writeFileSync(hubDiscoveryFile, JSON.stringify({
+        pid: process.pid,
+        httpPort: TEST_TARGET_PORT,
+        csrfToken: 'master-csrf-token'
+    }));
 
     // Mock upstream AGY server returning standard Antigravity HTML
     const mockAgyServer = http.createServer((req, res) => {
+        if (req.method === 'POST' && req.url === '/auth/mint') {
+            if (req.headers['x-codeium-csrf-token'] === 'master-csrf-token') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ bootstrapToken: 'fresh-bootstrap-token' }));
+            } else {
+                res.writeHead(401);
+                res.end('Unauthorized');
+            }
+            return;
+        }
         if (req.url.startsWith('/?useWebSocket=true') || req.url === '/' || req.url === '/index.html') {
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
             res.end(`<!doctype html>
@@ -53,6 +73,8 @@ test('Custom UI, Viewport & Foldable Layout', async (t) => {
             ...process.env,
             AGY_PORT: String(TEST_PROXY_PORT),
             AGY_HUB_PORT: String(TEST_TARGET_PORT),
+            AGY_BOOTSTRAP_TOKEN_FILE: bootstrapTokenFile,
+            AGY_HUB_DISCOVERY_FILE: hubDiscoveryFile,
             PORT_FILE: '/tmp/test_custom_ui_port_nonexistent',
             AUTH_PASSWORD: TEST_PASSWORD,
             INITIAL_TARGET_PORT: String(TEST_TARGET_PORT),
@@ -124,6 +146,11 @@ test('Custom UI, Viewport & Foldable Layout', async (t) => {
             });
             const cookie = loginRes.headers.get('set-cookie');
             assert.ok(cookie, 'Login should set session cookie');
+            assert.equal(
+                loginRes.headers.get('location'),
+                '/?useWebSocket=true#t=fresh-bootstrap-token',
+                'Login should redirect with a Hub bootstrap token fragment'
+            );
 
             const res = await fetch(`http://127.0.0.1:${TEST_PROXY_PORT}/?useWebSocket=true`, {
                 headers: { Cookie: cookie.split(';')[0] }
@@ -951,6 +978,7 @@ test('Custom UI, Viewport & Foldable Layout', async (t) => {
     } finally {
         proxyProc.kill('SIGTERM');
         await new Promise((resolve) => mockAgyServer.close(resolve));
+        fs.rmSync(bootstrapDir, { recursive: true, force: true });
     }
 });
 

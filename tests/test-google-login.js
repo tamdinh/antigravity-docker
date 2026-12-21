@@ -15,6 +15,10 @@ test('login page offers a browser-based Google sign-in for Antigravity', () => {
     assert.match(html, /authorization code/i);
     assert.match(html, /name="password"/);
     assert.match(html, /gateway password/i);
+    assert.match(html, /verifyGatewayPassword/);
+    assert.match(html, /<section id="googleLoginPanel"[^>]*\shidden/);
+    assert.doesNotMatch(html, /unlockWorkspace/);
+    assert.doesNotMatch(html, />OR</);
     assert.match(html, /name="redirect" value="\/sidecars"/);
     const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     assert.equal(inlineScripts.length, 1);
@@ -125,6 +129,22 @@ test('Google login endpoints require the gateway password and reject cross-origi
         }
     }
     assert.equal(ready, true, 'proxy should start');
+
+    const badVerification = await fetch(`http://127.0.0.1:${port}/__auth/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'wrong' })
+    });
+    assert.equal(badVerification.status, 401);
+
+    const validVerification = await fetch(`http://127.0.0.1:${port}/__auth/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
+    });
+    assert.equal(validVerification.status, 200);
+    assert.deepEqual(await validVerification.json(), { verified: true });
+    assert.equal(validVerification.headers.get('set-cookie'), null, 'Password verification must not create a gateway session');
 
     const badPassword = await fetch(`http://127.0.0.1:${port}/__auth/google/start`, {
         method: 'POST',
