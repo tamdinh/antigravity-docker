@@ -6,6 +6,22 @@ const { FAVICON_SVG_CONTENT } = require('./favicon');
 // Shared Google Antigravity Vector Logo SVG
 const ANTIGRAVITY_LOGO_SVG = FAVICON_SVG_CONTENT.replace('<svg ', '<svg class="logo-svg" ');
 
+// Reusable presets for well-known provider endpoints. Add an entry here to expose
+// another OpenAI-compatible service without changing the model-management API.
+const MODEL_PROVIDER_PRESETS = [
+    { id: 'custom', label: 'Custom / OpenAI-compatible', name: '', type: 'openai', endpoint: '', keyPlaceholder: 'API key (optional for local services)', hint: 'Use an OpenAI Chat Completions-compatible endpoint, or choose Anthropic protocol below.' },
+    { id: 'openai', label: 'OpenAI', name: 'OpenAI', type: 'openai', endpoint: 'https://api.openai.com/v1', keyPlaceholder: 'sk-...', hint: 'OpenAI API — https://api.openai.com/v1' },
+    { id: 'anthropic', label: 'Anthropic', name: 'Anthropic', type: 'anthropic', endpoint: 'https://api.anthropic.com', keyPlaceholder: 'sk-ant-...', hint: 'Anthropic Messages API — https://api.anthropic.com' },
+    { id: 'openrouter', label: 'OpenRouter', name: 'OpenRouter', type: 'openai', endpoint: 'https://openrouter.ai/api/v1', keyPlaceholder: 'sk-or-...', hint: 'OpenRouter — https://openrouter.ai/api/v1' },
+    { id: 'deepseek', label: 'DeepSeek', name: 'DeepSeek', type: 'openai', endpoint: 'https://api.deepseek.com/v1', keyPlaceholder: 'DeepSeek API key', hint: 'DeepSeek — https://api.deepseek.com/v1' },
+    { id: 'groq', label: 'Groq', name: 'Groq', type: 'openai', endpoint: 'https://api.groq.com/openai/v1', keyPlaceholder: 'Groq API key', hint: 'Groq — https://api.groq.com/openai/v1' },
+    { id: 'mistral', label: 'Mistral AI', name: 'Mistral AI', type: 'openai', endpoint: 'https://api.mistral.ai/v1', keyPlaceholder: 'Mistral API key', hint: 'Mistral AI — https://api.mistral.ai/v1' },
+    { id: 'together', label: 'Together AI', name: 'Together AI', type: 'openai', endpoint: 'https://api.together.xyz/v1', keyPlaceholder: 'Together API key', hint: 'Together AI — https://api.together.xyz/v1' },
+    { id: 'fireworks', label: 'Fireworks AI', name: 'Fireworks AI', type: 'openai', endpoint: 'https://api.fireworks.ai/inference/v1', keyPlaceholder: 'Fireworks API key', hint: 'Fireworks AI — https://api.fireworks.ai/inference/v1' },
+    { id: 'siliconflow', label: 'SiliconFlow', name: 'SiliconFlow', type: 'openai', endpoint: 'https://api.siliconflow.com/v1', keyPlaceholder: 'SiliconFlow API key', hint: 'SiliconFlow — https://api.siliconflow.com/v1' },
+    { id: 'ollama', label: 'Ollama (local)', name: 'Ollama', type: 'openai', endpoint: 'http://host.docker.internal:11434/v1', keyPlaceholder: 'Usually not required for local Ollama', hint: 'Docker default — http://host.docker.internal:11434/v1' }
+];
+
 // Shared Base CSS for all Antigravity Gateway pages (Login, Status, Sidecars, Modals, Logs)
 const BASE_PAGE_CSS = `
 :root {
@@ -916,6 +932,7 @@ input:checked + .slider:before {
 .modal-footer-actions {
     display: flex;
     gap: 10px;
+    flex-wrap: wrap;
 }
 
 @media (max-width: 600px) {
@@ -2300,7 +2317,7 @@ function renderModelsPage() {
             <div class="models-header-content">
                 <h2>External Providers & Models</h2>
                 <p>
-                    Configure Anthropic, OpenAI, or local Ollama endpoints to appear in Antigravity's model selector.
+                    Configure Anthropic or any OpenAI-compatible provider; presets cover popular hosted APIs and local Ollama.
                 </p>
             </div>
             <button type="button" class="btn-primary" id="addProviderBtn">
@@ -2323,8 +2340,16 @@ function renderModelsPage() {
                     <input type="hidden" id="providerId" value="">
 
                     <div class="form-group">
+                        <label for="providerPreset">Provider preset</label>
+                        <select id="providerPreset" class="input-field">
+                            ${MODEL_PROVIDER_PRESETS.map(preset => `<option value="${preset.id}"${preset.id === 'custom' ? ' selected' : ''}>${preset.label}</option>`).join('')}
+                        </select>
+                        <p class="field-hint">Choose a preset to fill in its name and endpoint. You can edit them, or use Custom for any compatible service.</p>
+                    </div>
+
+                    <div class="form-group">
                         <label for="providerName">Provider Name</label>
-                        <input type="text" id="providerName" class="input-field" placeholder="e.g. Anthropic, OpenAI, Local Ollama" required>
+                        <input type="text" id="providerName" class="input-field" placeholder="e.g. My Gateway, Local Ollama" required>
                     </div>
 
                     <div class="form-group">
@@ -2337,14 +2362,14 @@ function renderModelsPage() {
 
                     <div class="form-group">
                         <label for="providerEndpoint">API Endpoint Base URL</label>
-                        <input type="url" id="providerEndpoint" class="input-field" placeholder="https://api.anthropic.com" required>
-                        <p class="field-hint" id="endpointHint">Default for Anthropic: https://api.anthropic.com</p>
+                        <input type="url" id="providerEndpoint" class="input-field" placeholder="https://api.example.com/v1" required>
+                        <p class="field-hint" id="endpointHint">Use an OpenAI Chat Completions-compatible endpoint, or choose Anthropic protocol.</p>
                     </div>
 
                     <div class="form-group">
                         <label for="providerApiKey">API Key / Secret Token</label>
                         <input type="password" id="providerApiKey" class="input-field" placeholder="sk-ant-...">
-                        <p class="field-hint">Leave blank for local Ollama or to retain your existing saved key.</p>
+                        <p class="field-hint">Leave blank if the service does not require a key; on edit, a blank field keeps the saved key.</p>
                     </div>
 
                     <div style="margin: 18px 0;">
@@ -2355,6 +2380,7 @@ function renderModelsPage() {
                             <span>Fetch Available Models from Provider</span>
                         </button>
                         <div id="fetchStatus" style="font-size: 12px; margin-top: 8px; text-align: center; color: var(--text-secondary); min-height: 18px;"></div>
+                        <p class="field-hint" style="text-align: center;">If this service does not list models, you can add a model ID manually below.</p>
                     </div>
 
                     <div class="form-group" style="margin-bottom: 14px;">
@@ -2402,6 +2428,7 @@ function renderModelsPage() {
                         <div class="modal-footer-actions">
                             <button type="button" class="btn-secondary" id="cancelModalBtn">Cancel</button>
                             <button type="submit" class="btn-primary" id="saveProviderBtn">Save Provider</button>
+                            <div id="providerSaveStatus" role="status" aria-live="polite" style="flex-basis: 100%; font-size: 12px; color: var(--error-text); min-height: 18px;"></div>
                         </div>
                     </div>
                 </form>
@@ -2422,8 +2449,12 @@ function renderModelsPage() {
         const modal = document.getElementById('providerModal');
         const form = document.getElementById('providerForm');
         const providerType = document.getElementById('providerType');
+        const providerPreset = document.getElementById('providerPreset');
+        const providerName = document.getElementById('providerName');
         const providerEndpoint = document.getElementById('providerEndpoint');
+        const providerApiKey = document.getElementById('providerApiKey');
         const endpointHint = document.getElementById('endpointHint');
+        const providerPresets = ${JSON.stringify(MODEL_PROVIDER_PRESETS)};
         const modelsContainer = document.getElementById('modelsContainer');
         const fetchModelsBtn = document.getElementById('fetchModelsBtn');
         const fetchStatus = document.getElementById('fetchStatus');
@@ -2433,6 +2464,8 @@ function renderModelsPage() {
         const modelFilterContainer = document.getElementById('modelFilterContainer');
         const modelsQuickActions = document.getElementById('modelsQuickActions');
         const modelsSectionTitle = document.getElementById('modelsSectionTitle');
+        const saveProviderBtn = document.getElementById('saveProviderBtn');
+        const providerSaveStatus = document.getElementById('providerSaveStatus');
 
         function openModal(title) {
             document.getElementById('modalTitle').textContent = title;
@@ -2452,18 +2485,39 @@ function renderModelsPage() {
         document.getElementById('closeModalBtn').addEventListener('click', closeModal);
         document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
 
+        function applyProviderPreset(presetId) {
+            const preset = providerPresets.find(item => item.id === presetId);
+            if (!preset) return;
+
+            if (preset.id !== 'custom') {
+                providerName.value = preset.name;
+                providerType.value = preset.type;
+                providerEndpoint.value = preset.endpoint;
+            }
+            providerApiKey.placeholder = preset.keyPlaceholder;
+            endpointHint.textContent = preset.hint;
+            if (fetchStatus) fetchStatus.textContent = '';
+        }
+
+        providerPreset.addEventListener('change', () => applyProviderPreset(providerPreset.value));
+
         providerType.addEventListener('change', () => {
+            const selectedPreset = providerPresets.find(item => item.id === providerPreset.value);
+            const endpointIsPresetDefault = Boolean(selectedPreset && selectedPreset.endpoint && providerEndpoint.value === selectedPreset.endpoint);
+            providerPreset.value = 'custom';
+
             if (providerType.value === 'anthropic') {
-                if (!providerEndpoint.value || providerEndpoint.value.includes('openai') || providerEndpoint.value.includes('11434')) {
+                if (!providerEndpoint.value || endpointIsPresetDefault || providerEndpoint.value.includes('openai') || providerEndpoint.value.includes('11434')) {
                     providerEndpoint.value = 'https://api.anthropic.com';
                 }
-                endpointHint.textContent = 'Default for Anthropic: https://api.anthropic.com';
+                endpointHint.textContent = 'Anthropic Messages API. Custom-compatible endpoints can be entered here.';
             } else {
-                if (!providerEndpoint.value || providerEndpoint.value.includes('anthropic')) {
-                    providerEndpoint.value = 'http://host.docker.internal:11434/v1';
+                if (!providerEndpoint.value || endpointIsPresetDefault || providerEndpoint.value.includes('anthropic')) {
+                    providerEndpoint.value = 'https://api.openai.com/v1';
                 }
-                endpointHint.textContent = 'Local Ollama: http://host.docker.internal:11434/v1 | OpenAI: https://api.openai.com/v1';
+                endpointHint.textContent = 'OpenAI Chat Completions-compatible endpoint. Local Ollama: http://host.docker.internal:11434/v1';
             }
+            providerApiKey.placeholder = 'API key (optional for local services)';
             if (fetchStatus) fetchStatus.textContent = '';
         });
 
@@ -2743,10 +2797,13 @@ function renderModelsPage() {
 
         document.getElementById('addProviderBtn').addEventListener('click', () => {
             document.getElementById('providerId').value = '';
+            providerSaveStatus.textContent = '';
             form.reset();
-            providerType.value = 'anthropic';
-            providerEndpoint.value = 'https://api.anthropic.com';
-            endpointHint.textContent = 'Default for Anthropic: https://api.anthropic.com';
+            providerPreset.value = 'custom';
+            providerName.value = '';
+            providerType.value = 'openai';
+            providerEndpoint.value = '';
+            applyProviderPreset('custom');
             stagedModels = [];
             editingProviderTimeout = undefined;
             manualModelRow.style.display = 'none';
@@ -2762,6 +2819,9 @@ function renderModelsPage() {
             if (!p) return;
 
             document.getElementById('providerId').value = p.id;
+            providerSaveStatus.textContent = '';
+            providerPreset.value = 'custom';
+            applyProviderPreset('custom');
             document.getElementById('providerName').value = p.name;
             providerType.value = p.type;
             providerEndpoint.value = p.endpoint;
@@ -2805,6 +2865,9 @@ function renderModelsPage() {
                 models: stagedModels
             };
 
+            providerSaveStatus.textContent = 'Saving provider...';
+            providerSaveStatus.style.color = 'var(--text-secondary)';
+            saveProviderBtn.disabled = true;
             try {
                 const res = await fetch('/api/models', {
                     method: 'POST',
@@ -2819,7 +2882,10 @@ function renderModelsPage() {
                 showToast('Provider saved successfully');
                 fetchProviders();
             } catch (err) {
-                alert(err.message);
+                providerSaveStatus.textContent = err.message;
+                providerSaveStatus.style.color = 'var(--error-text)';
+            } finally {
+                saveProviderBtn.disabled = false;
             }
         });
 
@@ -2828,7 +2894,7 @@ function renderModelsPage() {
 
     return renderPageLayout({
         title: 'Google Antigravity - Custom Model Providers',
-        subtitle: 'Configure external LLM providers (Anthropic, OpenAI, Ollama) to use in Antigravity',
+        subtitle: 'Configure Anthropic and OpenAI-compatible LLM providers for Antigravity',
         statusPill,
         bodyHtml,
         scriptExtra,

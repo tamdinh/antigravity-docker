@@ -49,7 +49,28 @@ test('renderModelsPage - Responsive Layout & Modal Configuration', async (t) => 
 
         // Generic and up-to-date phrasing in place
         assert.ok(html.includes('placeholder="Model ID"'));
-        assert.ok(html.includes('placeholder="e.g. Anthropic, OpenAI, Local Ollama"'));
+        assert.ok(html.includes('placeholder="e.g. My Gateway, Local Ollama"'));
+    });
+
+    await t.test('offers extensible provider presets with editable custom endpoints', () => {
+        assert.ok(html.includes('id="providerPreset"'));
+        assert.ok(html.includes('value="custom"'));
+        assert.ok(html.includes('value="openrouter"'));
+        assert.ok(html.includes('value="deepseek"'));
+        assert.ok(html.includes('value="ollama"'));
+        assert.ok(html.includes('OpenAI-compatible'));
+        assert.ok(html.includes('function applyProviderPreset'));
+        assert.ok(html.includes("providerEndpoint.value = preset.endpoint"));
+        assert.ok(html.includes("providerType.value = preset.type"));
+        assert.ok(html.includes("providerName.value = preset.name"));
+    });
+
+    await t.test('shows save errors inline instead of blocking with an alert', () => {
+        assert.ok(html.includes('id="providerSaveStatus"'));
+        assert.ok(html.includes("providerSaveStatus.textContent = err.message"));
+        assert.ok(html.includes('saveProviderBtn.disabled = true'));
+        assert.ok(html.includes('saveProviderBtn.disabled = false'));
+        assert.equal(html.includes('alert(err.message)'), false);
     });
 
     await t.test('includes provider query and model selection controls', () => {
