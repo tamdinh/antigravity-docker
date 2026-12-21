@@ -7,6 +7,8 @@ const SIDECAR_ICON_SVG = `<svg class="agy-injected-btn-icon" width="16" height="
 const MODELS_ICON_SVG = `<svg class="agy-injected-btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-4 4 4 4 0 0 1-4-4V6a4 4 0 0 1 4-4z"></path><path d="M18 14v1a6 6 0 0 1-12 0v-1"></path><path d="M12 18v4"></path><path d="M8 22h8"></path></svg>`;
 const IDE_ICON_SVG = `<svg class="agy-injected-btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>`;
 const TERMINAL_ICON_SVG = `<svg class="agy-injected-btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>`;
+const CUSTOMIZE_ICON_SVG = `<svg class="agy-injected-btn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7"></path><path d="M4 10V3"></path><path d="M12 21v-9"></path><path d="M12 8V3"></path><path d="M20 21v-5"></path><path d="M20 12V3"></path><path d="M2 14h4"></path><path d="M10 8h4"></path><path d="M18 16h4"></path></svg>`;
+const CHEVRON_ICON_SVG = `<svg class="agy-injected-btn-icon agy-customize-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
 
 // Injected CSS Styles for Antigravity UI buttons
 const INJECTED_UI_STYLES = `
@@ -19,6 +21,30 @@ const INJECTED_UI_STYLES = `
     padding: 0;
     border: none;
     width: 100%;
+}
+
+.agy-customize-toggle {
+    text-align: left;
+}
+
+.agy-customize-toggle .agy-customize-chevron {
+    margin-left: auto;
+    transition: transform 150ms ease;
+}
+
+.agy-customize-toggle[aria-expanded="true"] .agy-customize-chevron {
+    transform: rotate(180deg);
+}
+
+.agy-customize-items {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-left: 8px;
+}
+
+.agy-customize-items[hidden] {
+    display: none !important;
 }
 
 .agy-injected-tools-label {
@@ -710,7 +736,22 @@ function buildInjectedScript() {
         const container = document.createElement('div');
         container.id = 'agy-injected-tools-group';
         container.className = 'agy-injected-tools-group';
-        container.innerHTML = \`${sidecarButtonHtml}${modelsButtonHtml}${ideButtonHtml}${termButtonHtml}\`;
+        container.innerHTML = \`
+            <button type="button" class="agy-injected-btn agy-customize-toggle inline-flex items-center transition-colors select-none outline-none cursor-pointer flex-grow w-full justify-start font-normal h-8 min-w-0 gap-1.5 px-2 py-1 rounded-lg bg-transparent text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground" aria-expanded="false" aria-controls="agy-customize-items" title="Customize">
+                <span class="shrink-0 flex items-center">${CUSTOMIZE_ICON_SVG}</span>
+                <span class="truncate text-sm agy-injected-btn-text">Customize</span>
+                ${CHEVRON_ICON_SVG}
+            </button>
+            <div id="agy-customize-items" class="agy-customize-items" hidden>
+                ${sidecarButtonHtml}${modelsButtonHtml}${ideButtonHtml}${termButtonHtml}
+            </div>\`;
+        const toggle = container.querySelector('.agy-customize-toggle');
+        const items = container.querySelector('.agy-customize-items');
+        toggle.addEventListener('click', () => {
+            const expanded = toggle.getAttribute('aria-expanded') === 'true';
+            toggle.setAttribute('aria-expanded', String(!expanded));
+            items.hidden = expanded;
+        });
         return container;
     }
 
@@ -747,7 +788,7 @@ function buildInjectedScript() {
         if (customizationsEl) {
             const target = (customizationsEl.parentElement && customizationsEl.parentElement.classList.contains('flex-col'))
                 ? customizationsEl
-                : (customizationsEl.closest('li, div.flex-grow') || customizationsEl);
+                : (customizationsEl.closest('li, div.flex-grow, div.group.relative.flex.w-full.items-center') || customizationsEl);
             if (toolsEl.previousElementSibling !== target) {
                 if (target.nextSibling) {
                     target.parentNode.insertBefore(toolsEl, target.nextSibling);

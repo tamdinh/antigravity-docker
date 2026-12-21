@@ -249,8 +249,8 @@ test('Custom UI, Viewport & Foldable Layout', async (t) => {
                 'HTML body should include injected tools script'
             );
             assert.ok(
-                html.includes('Customizations'),
-                'Injected script should target Customizations section in sidebar'
+                html.includes('/customizations'),
+                'Injected script should locate the Plugins route in the sidebar'
             );
             assert.ok(
                 html.includes('settings-button'),
@@ -726,7 +726,7 @@ test('Custom UI, Viewport & Foldable Layout', async (t) => {
             assert.equal(desktopEnterEvt.shiftKey, false, 'Plain Enter on desktop should remain untouched');
         });
 
-        await t.test('Injected tools script places Sidecar Manager and Custom Models under Customizations in phone layout', () => {
+        await t.test('Injected tools script adds a collapsible Customize menu below Plugins', () => {
             const vm = require('node:vm');
             const { INJECTED_UI_STYLES, buildInjectedScript } = require('../proxy/lib/ui-injection');
 
@@ -793,23 +793,31 @@ test('Custom UI, Viewport & Foldable Layout', async (t) => {
                 closest: () => null,
             };
 
-            const customizationsBtn = {
+            const pluginsBtn = {
                 tagName: 'A',
-                textContent: 'home_repair_serviceCustomizations',
+                textContent: 'extensionPlugins',
                 parentElement: mobileNavContainer,
                 parentNode: mobileNavContainer,
                 getAttribute: (name) => {
                     if (name === 'href') return '/customizations';
-                    if (name === 'aria-label') return 'Customizations';
+                    if (name === 'aria-label') return 'Plugins';
                     return null;
                 },
                 closest: () => null,
             };
 
-            navChildren.push(historyBtn, customizationsBtn);
+            navChildren.push(historyBtn, pluginsBtn);
             syncSiblings();
 
             let createdToolsEl = null;
+            const customizeToggle = {
+                attributes: { 'aria-expanded': 'false' },
+                listeners: {},
+                getAttribute(name) { return this.attributes[name] ?? null; },
+                setAttribute(name, value) { this.attributes[name] = value; },
+                addEventListener(name, listener) { this.listeners[name] = listener; },
+            };
+            const customizePanel = { hidden: true };
             const sandbox = {
                 document: {
                     readyState: 'complete',
@@ -843,6 +851,11 @@ test('Custom UI, Viewport & Foldable Layout', async (t) => {
                             href: '',
                             setAttribute: () => {},
                             getAttribute: () => null,
+                            querySelector: (selector) => {
+                                if (selector === '.agy-customize-toggle') return customizeToggle;
+                                if (selector === '.agy-customize-items') return customizePanel;
+                                return null;
+                            },
                         };
                         if (tag.toLowerCase() === 'div') {
                             createdToolsEl = el;
@@ -859,13 +872,22 @@ test('Custom UI, Viewport & Foldable Layout', async (t) => {
 
             assert.ok(createdToolsEl, 'Should create #agy-injected-tools-group in phone layout');
             assert.equal(createdToolsEl.id, 'agy-injected-tools-group');
+            assert.ok(createdToolsEl.innerHTML.includes('Customize'), 'Should label the collapsible group Customize');
             assert.ok(createdToolsEl.innerHTML.includes('Sidecar Manager'), 'Should include Sidecar Manager button');
             assert.ok(createdToolsEl.innerHTML.includes('Custom Models'), 'Should include Custom Models button');
+            assert.ok(createdToolsEl.innerHTML.includes('aria-expanded="false"'), 'Customize should start collapsed');
+            assert.ok(createdToolsEl.innerHTML.includes('agy-customize-items'), 'Customize should group its links in a collapsible panel');
             assert.equal(
                 navChildren.indexOf(createdToolsEl),
-                navChildren.indexOf(customizationsBtn) + 1,
-                'Should insert #agy-injected-tools-group directly after Customizations in phone layout'
+                navChildren.indexOf(pluginsBtn) + 1,
+                'Should insert the Customize menu directly below Plugins in phone layout'
             );
+            customizeToggle.listeners.click();
+            assert.equal(customizeToggle.attributes['aria-expanded'], 'true', 'Clicking Customize should expand the menu');
+            assert.equal(customizePanel.hidden, false, 'Expanding Customize should show its links');
+            customizeToggle.listeners.click();
+            assert.equal(customizeToggle.attributes['aria-expanded'], 'false', 'Clicking Customize again should collapse the menu');
+            assert.equal(customizePanel.hidden, true, 'Collapsing Customize should hide its links');
         });
 
         await t.test('syncSidebarWidth sets --sidebar-width on documentElement, root, and top header container', () => {
