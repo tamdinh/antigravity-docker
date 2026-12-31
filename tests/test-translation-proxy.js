@@ -7,6 +7,7 @@ const http = require('node:http');
 
 const {
     TranslationProxy,
+    isRetryableSocketError,
     isStreamGenerateContent,
     isGenerateContent,
     isFetchAvailableModels,
@@ -1206,6 +1207,230 @@ test('Translation Proxy - translateAndGenerate emits fallback text when model co
     assert.equal(candidate.content.parts[0].text, 'Thinking only...');
     assert.equal(candidate.content.parts[1].text, EMPTY_COMPLETION_FALLBACK_TEXT);
 });
+
+test('Translation Proxy - isRetryableSocketError classifies retryable socket errors', () => {
+    assert.equal(isRetryableSocketError(new Error('socket hang up')), true);
+    assert.equal(isRetryableSocketError(new Error('Socket Hang Up')), true);
+    assert.equal(isRetryableSocketError(Object.assign(new Error('reset'), { code: 'ECONNRESET' })), true);
+    assert.equal(isRetryableSocketError(Object.assign(new Error('broken pipe'), { code: 'EPIPE' })), true);
+    assert.equal(isRetryableSocketError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })), false);
+    assert.equal(isRetryableSocketError(new Error('Gateway timeout after 60000ms')), false);
+    assert.equal(isRetryableSocketError(null), false);
+});
+
+test('Translation Proxy - upstream Connection: close and retry on stale socket hang-up', async (t) => {
+    const requestProxy = (port, method, reqPath, body = null, extraHeaders = {}) => new Promise((resolve, reject) => {
+        const headers = { ...extraHeaders };
+        if (body !== null) {
+            headers['Content-Length'] = Buffer.byteLength(body);
+        }
+        const req = http.request({
+            hostname: '127.0.0.1',
+            port,
+            path: reqPath,
+            method,
+            headers
+        }, (res) => {
+            let data = '';
+            res.on('data', chunk => data += chunk);
+            res.on('end', () => resolve({
+                statusCode: res.statusCode,
+                headers: res.headers,
+                body: data
+            }));
+        });
+        req.on('error', reject);
+        if (body !== null) req.write(body);
+        req.end();
+    });
+
+    const getFreePort = () => new Promise((resolve, reject) => {
+        const s = http.createServer();
+        s.on('error', reject);
+        s.listen(0, '127.0.0.1', () => {
+            const { port } = s.address();
+            s.close(() => resolve(port));
+        });
+    });
+
+    await t.test('forwardPassThrough sends connection: close for POST and GET without content-length on GET', async (st) => {
+        const received = [];
+        const mockUpstream = http.createServer((req, res) => {
+            let body = '';
+            req.on('data', chunk => body += chunk);
+            req.on('end', () => {
+                received.push({ method: req.method, url: req.url, headers: req.headers, body });
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ ok: true }));
+            });
+        });
+        await new Promise((resolve) => mockUpstream.listen(0, '127.0.0.1', resolve));
+        const upstreamPort = mockUpstream.address().port;
+        const proxyPort = await getFreePort();
+        const proxy = new TranslationProxy({
+            port: proxyPort,
+            upstreamUrl: `http://127.0.0.1:${upstreamPort}`
+        });
+        await proxy.start();
+        st.after(async () => {
+            await proxy.stop();
+            mockUpstream.close();
+        });
+
+        const payload = JSON.stringify({ action: 'loadCodeAssist' });
+        const postRes = await requestProxy(proxyPort, 'POST', '/v1internal:loadCodeAssist', payload, {
+            'Content-Type': 'application/json',
+            'Connection': 'keep-alive'
+        });
+        assert.equal(postRes.statusCode, 200);
+
+        const getRes = await requestProxy(proxyPort, 'GET', '/v1internal:status', null, {
+            'Connection': 'keep-alive'
+        });
+        assert.equal(getRes.statusCode, 200);
+
+        assert.equal(received.length, 2);
+        assert.equal(received[0].headers['connection'], 'close');
+        assert.equal(received[0].body, payload);
+        assert.equal(received[1].headers['connection'], 'close');
+        assert.equal(received[1].headers['content-length'], undefined);
+    });
+
+    await t.test('forwardPassThrough retries once on socket hang up and preserves POST body', async (st) => {
+        let attempts = 0;
+        const receivedBodies = [];
+        const mockUpstream = http.createServer((req, res) => {
+            let body = '';
+            req.on('data', chunk => body += chunk);
+            req.on('end', () => {
+                attempts += 1;
+                receivedBodies.push(body);
+                if (attempts === 1) {
+                    req.socket.destroy();
+                    return;
+                }
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ ok: true, attempts }));
+            });
+        });
+        await new Promise((resolve) => mockUpstream.listen(0, '127.0.0.1', resolve));
+        const upstreamPort = mockUpstream.address().port;
+        const proxyPort = await getFreePort();
+        const proxy = new TranslationProxy({
+            port: proxyPort,
+            upstreamUrl: `http://127.0.0.1:${upstreamPort}`
+        });
+        await proxy.start();
+        st.after(async () => {
+            await proxy.stop();
+            mockUpstream.close();
+        });
+
+        const payload = JSON.stringify({ metadata: { ideType: 'ANTIGRAVITY' } });
+        const res = await requestProxy(proxyPort, 'POST', '/v1internal:loadCodeAssist', payload, {
+            'Content-Type': 'application/json'
+        });
+
+        assert.equal(res.statusCode, 200);
+        const parsed = JSON.parse(res.body);
+        assert.equal(parsed.ok, true);
+        assert.equal(parsed.attempts, 2);
+        assert.equal(attempts, 2);
+        assert.deepEqual(receivedBodies, [payload, payload]);
+    });
+
+    await t.test('forwardPassThrough stops after 1 retry and returns 502 when upstream drops both attempts', async (st) => {
+        let attempts = 0;
+        const mockUpstream = http.createServer((req, res) => {
+            req.resume();
+            req.on('end', () => {
+                attempts += 1;
+                req.socket.destroy();
+            });
+        });
+        await new Promise((resolve) => mockUpstream.listen(0, '127.0.0.1', resolve));
+        const upstreamPort = mockUpstream.address().port;
+        const proxyPort = await getFreePort();
+        const proxy = new TranslationProxy({
+            port: proxyPort,
+            upstreamUrl: `http://127.0.0.1:${upstreamPort}`
+        });
+        await proxy.start();
+        st.after(async () => {
+            await proxy.stop();
+            mockUpstream.close();
+        });
+
+        const res = await requestProxy(proxyPort, 'POST', '/v1internal:loadCodeAssist', '{}', {
+            'Content-Type': 'application/json'
+        });
+
+        assert.equal(res.statusCode, 502);
+        assert.equal(attempts, 2);
+        const parsed = JSON.parse(res.body);
+        assert.equal(parsed.error, 'Translation Proxy upstream error');
+    });
+
+    await t.test('handleFetchAvailableModels sends connection: close and retries once on dropped socket', async (st) => {
+        let attempts = 0;
+        const connectionHeaders = [];
+        const mockUpstream = http.createServer((req, res) => {
+            req.resume();
+            req.on('end', () => {
+                attempts += 1;
+                connectionHeaders.push(req.headers['connection']);
+                if (attempts === 1) {
+                    req.socket.destroy();
+                    return;
+                }
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({
+                    models: {
+                        MODEL_PLACEHOLDER_M0: { displayName: 'Gemini 3.8 Flash' }
+                    },
+                    agentModelSorts: [{ groups: [{ modelIds: ['MODEL_PLACEHOLDER_M0'] }] }]
+                }));
+            });
+        });
+        await new Promise((resolve) => mockUpstream.listen(0, '127.0.0.1', resolve));
+        const upstreamPort = mockUpstream.address().port;
+        const proxyPort = await getFreePort();
+        const mockModelsManager = {
+            getInjectedModels() {
+                return [{
+                    label: 'Custom Retry Model',
+                    modelOrAlias: { model: 'MODEL_PLACEHOLDER_M599' },
+                    supportsImages: true,
+                    supportsThinking: false
+                }];
+            }
+        };
+        const proxy = new TranslationProxy({
+            port: proxyPort,
+            upstreamUrl: `http://127.0.0.1:${upstreamPort}`,
+            modelsManager: mockModelsManager
+        });
+        await proxy.start();
+        st.after(async () => {
+            await proxy.stop();
+            mockUpstream.close();
+        });
+
+        const res = await requestProxy(proxyPort, 'POST', '/v1internal:fetchAvailableModels', '{}', {
+            'Content-Type': 'application/json',
+            'Connection': 'keep-alive'
+        });
+
+        assert.equal(res.statusCode, 200);
+        assert.equal(attempts, 2);
+        assert.deepEqual(connectionHeaders, ['close', 'close']);
+        const parsed = JSON.parse(res.body);
+        assert.ok(parsed.models.MODEL_PLACEHOLDER_M0);
+        assert.ok(parsed.models.MODEL_PLACEHOLDER_M599);
+        assert.equal(parsed.models.MODEL_PLACEHOLDER_M599.displayName, 'Custom Retry Model');
+    });
+});
+
 
 
 

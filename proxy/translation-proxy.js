@@ -37,6 +37,12 @@ function filterHeaders(headers) {
     return out;
 }
 
+function isRetryableSocketError(err) {
+    if (!err) return false;
+    if (err.code === 'ECONNRESET' || err.code === 'EPIPE') return true;
+    return typeof err.message === 'string' && err.message.toLowerCase().includes('socket hang up');
+}
+
 function formatToolCallEvent(ev) {
     let argsObj = {};
     try {
@@ -159,6 +165,7 @@ class TranslationProxy {
     constructor(options = {}) {
         this.port = options.port || DEFAULT_PORT;
         this.upstreamUrl = options.upstreamUrl || DEFAULT_UPSTREAM;
+        this.upstreamAgent = options.upstreamAgent !== undefined ? options.upstreamAgent : false;
         this.modelsManager = options.modelsManager || null;
         this.activeConversationModels = options.activeConversationModels || new Map();
         this.baseDir = options.baseDir || path.join(process.env.HOME || '/home/developer', '.gemini/antigravity-cli');
@@ -606,80 +613,115 @@ class TranslationProxy {
             const isHttps = targetUrl.protocol === 'https:';
             const client = isHttps ? https : http;
 
-            const headers = filterHeaders(req.headers);
-            headers['host'] = targetUrl.host;
-            headers['accept-encoding'] = 'identity';
-            headers['content-length'] = String(rawBodyBuffer.length);
+            const sendAttempt = (attempt) => {
+                const headers = filterHeaders(req.headers);
+                headers['host'] = targetUrl.host;
+                headers['accept-encoding'] = 'identity';
+                headers['content-length'] = String(rawBodyBuffer.length);
+                if (this.upstreamAgent === false) {
+                    headers['connection'] = 'close';
+                }
 
-            const proxyReq = client.request(targetUrl, {
-                method: req.method,
-                headers,
-                timeout: 30000
-            }, (proxyRes) => {
-                proxyRes.on('error', (err) => {
-                    console.error('[Translation Proxy] Upstream response error in fetchAvailableModels:', err.message);
-                    proxyReq.destroy(err);
+                let settled = false;
+                let clientClosed = false;
+                let responseReceived = false;
+
+                const proxyReq = client.request(targetUrl, {
+                    method: req.method,
+                    headers,
+                    agent: this.upstreamAgent,
+                    timeout: 30000
+                }, (proxyRes) => {
+                    responseReceived = true;
+                    proxyRes.on('error', (err) => {
+                        console.error('[Translation Proxy] Upstream response error in fetchAvailableModels:', err.message);
+                        proxyReq.destroy(err);
+                    });
+
+                    const upstreamChunks = [];
+                    proxyRes.on('data', chunk => upstreamChunks.push(chunk));
+                    proxyRes.on('end', () => {
+                        settled = true;
+                        res.removeListener('close', onClientClose);
+                        const upstreamBody = Buffer.concat(upstreamChunks).toString('utf8');
+                        let data = {};
+                        try {
+                            data = JSON.parse(upstreamBody);
+                        } catch (e) {
+                            const resHeaders = filterHeaders(proxyRes.headers);
+                            res.writeHead(proxyRes.statusCode, resHeaders);
+                            res.end(upstreamBody);
+                            return;
+                        }
+
+                        if (proxyRes.statusCode >= 200 && proxyRes.statusCode < 300) {
+                            data = injectAvailableModels(data, this.modelsManager);
+                        }
+
+                        const modifiedBody = JSON.stringify(data);
+                        const resHeaders = filterHeaders(proxyRes.headers);
+                        delete resHeaders['content-encoding'];
+                        resHeaders['content-length'] = Buffer.byteLength(modifiedBody);
+                        resHeaders['content-type'] = 'application/json; charset=utf-8';
+                        res.writeHead(proxyRes.statusCode, resHeaders);
+                        res.end(modifiedBody);
+                    });
                 });
 
-                const upstreamChunks = [];
-                proxyRes.on('data', chunk => upstreamChunks.push(chunk));
-                proxyRes.on('end', () => {
-                    const upstreamBody = Buffer.concat(upstreamChunks).toString('utf8');
-                    let data = {};
-                    try {
-                        data = JSON.parse(upstreamBody);
-                    } catch (e) {
-                        const resHeaders = filterHeaders(proxyRes.headers);
-                        res.writeHead(proxyRes.statusCode, resHeaders);
-                        res.end(upstreamBody);
+                const onClientClose = () => {
+                    if (!res.writableEnded) {
+                        clientClosed = true;
+                        if (!proxyReq.destroyed) {
+                            proxyReq.destroy();
+                        }
+                    }
+                };
+                res.on('close', onClientClose);
+
+                proxyReq.on('timeout', () => {
+                    proxyReq.destroy(new Error('Gateway timeout after 30000ms'));
+                });
+
+                proxyReq.on('error', (err) => {
+                    if (settled) return;
+                    settled = true;
+                    res.removeListener('close', onClientClose);
+
+                    if (clientClosed || res.destroyed || res.writableEnded) {
                         return;
                     }
 
-                    if (proxyRes.statusCode >= 200 && proxyRes.statusCode < 300) {
-                        data = injectAvailableModels(data, this.modelsManager);
+                    if (attempt === 0 && !responseReceived && !res.headersSent && isRetryableSocketError(err)) {
+                        console.warn(`[Translation Proxy] Upstream socket closed (${req.method} ${parsedReq.pathname}): ${err.message}; retrying once on a fresh connection`);
+                        sendAttempt(1);
+                        return;
                     }
 
-                    const modifiedBody = JSON.stringify(data);
-                    const resHeaders = filterHeaders(proxyRes.headers);
-                    delete resHeaders['content-encoding'];
-                    resHeaders['content-length'] = Buffer.byteLength(modifiedBody);
-                    resHeaders['content-type'] = 'application/json; charset=utf-8';
-                    res.writeHead(proxyRes.statusCode, resHeaders);
-                    res.end(modifiedBody);
+                    console.error(`[Translation Proxy] Upstream fetchAvailableModels error (${req.method} ${parsedReq.pathname}):`, err.message);
+                    if (res.headersSent || res.writableEnded) {
+                        res.destroy();
+                        return;
+                    }
+                    // Offline fallback: return custom models if upstream is unreachable
+                    let data = { models: {}, agentModelSorts: [{ groups: [{ modelIds: [] }] }] };
+                    if (this.modelsManager) {
+                        data = injectAvailableModels(data, this.modelsManager);
+                    }
+                    const body = JSON.stringify(data);
+                    res.writeHead(200, {
+                        'content-type': 'application/json; charset=utf-8',
+                        'content-length': Buffer.byteLength(body)
+                    });
+                    res.end(body);
                 });
-            });
 
-            res.on('close', () => {
-                if (!res.writableEnded && !proxyReq.destroyed) {
-                    proxyReq.destroy();
+                if (rawBodyBuffer.length > 0) {
+                    proxyReq.write(rawBodyBuffer);
                 }
-            });
+                proxyReq.end();
+            };
 
-            proxyReq.on('timeout', () => {
-                proxyReq.destroy(new Error('Gateway timeout after 30000ms'));
-            });
-
-            proxyReq.on('error', (err) => {
-                console.error('[Translation Proxy] Upstream fetchAvailableModels error:', err.message);
-                if (res.headersSent || res.writableEnded) {
-                    res.destroy();
-                    return;
-                }
-                // Offline fallback: return custom models if upstream is unreachable
-                let data = { models: {}, agentModelSorts: [{ groups: [{ modelIds: [] }] }] };
-                if (this.modelsManager) {
-                    data = injectAvailableModels(data, this.modelsManager);
-                }
-                const body = JSON.stringify(data);
-                res.writeHead(200, {
-                    'content-type': 'application/json; charset=utf-8',
-                    'content-length': Buffer.byteLength(body)
-                });
-                res.end(body);
-            });
-
-            proxyReq.write(rawBodyBuffer);
-            proxyReq.end();
+            sendAttempt(0);
         });
     }
 
@@ -689,51 +731,96 @@ class TranslationProxy {
         const isHttps = targetUrl.protocol === 'https:';
         const client = isHttps ? https : http;
 
-        const headers = filterHeaders(req.headers);
-        headers['host'] = targetUrl.host;
-
-        if (rawBodyBuffer) {
-            headers['content-length'] = String(rawBodyBuffer.length);
-        }
-
-        const proxyReq = client.request(targetUrl, {
-            method: req.method,
-            headers,
-            timeout: 60000
-        }, (proxyRes) => {
-            const resHeaders = filterHeaders(proxyRes.headers);
-            res.writeHead(proxyRes.statusCode, resHeaders);
-            proxyRes.pipe(res);
-        });
-
-        proxyReq.on('timeout', () => {
-            proxyReq.destroy(new Error('Gateway timeout after 60000ms'));
-        });
-
-        res.on('close', () => {
-            if (!res.writableEnded && !proxyReq.destroyed) {
-                proxyReq.destroy();
+        const sendAttempt = (attempt, bodyBuffer) => {
+            const headers = filterHeaders(req.headers);
+            headers['host'] = targetUrl.host;
+            if (this.upstreamAgent === false) {
+                headers['connection'] = 'close';
             }
-        });
 
-        proxyReq.on('error', (err) => {
-            console.error('[Translation Proxy] Upstream error:', err.message);
-            if (!res.headersSent) {
-                res.writeHead(502, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({
-                    error: 'Translation Proxy upstream error',
-                    details: err.message
-                }));
+            if (bodyBuffer.length > 0 || (req.method !== 'GET' && req.method !== 'HEAD')) {
+                headers['content-length'] = String(bodyBuffer.length);
             } else {
-                res.destroy();
+                delete headers['content-length'];
             }
-        });
 
-        if (rawBodyBuffer) {
-            proxyReq.write(rawBodyBuffer);
+            let settled = false;
+            let clientClosed = false;
+
+            const proxyReq = client.request(targetUrl, {
+                method: req.method,
+                headers,
+                agent: this.upstreamAgent,
+                timeout: 60000
+            }, (proxyRes) => {
+                proxyRes.on('error', (err) => {
+                    res.removeListener('close', onClientClose);
+                    console.error(`[Translation Proxy] Upstream response error (${req.method} ${parsedReq.pathname}):`, err.message);
+                    if (!res.writableEnded && !res.destroyed) {
+                        res.destroy();
+                    }
+                });
+                proxyRes.on('end', () => {
+                    res.removeListener('close', onClientClose);
+                });
+                const resHeaders = filterHeaders(proxyRes.headers);
+                res.writeHead(proxyRes.statusCode, resHeaders);
+                proxyRes.pipe(res);
+            });
+
+            const onClientClose = () => {
+                if (!res.writableEnded) {
+                    clientClosed = true;
+                    if (!proxyReq.destroyed) {
+                        proxyReq.destroy();
+                    }
+                }
+            };
+            res.on('close', onClientClose);
+
+            proxyReq.on('timeout', () => {
+                proxyReq.destroy(new Error('Gateway timeout after 60000ms'));
+            });
+
+            proxyReq.on('error', (err) => {
+                if (settled) return;
+                settled = true;
+                res.removeListener('close', onClientClose);
+
+                if (clientClosed || res.destroyed || res.writableEnded) {
+                    return;
+                }
+
+                if (attempt === 0 && !res.headersSent && isRetryableSocketError(err)) {
+                    console.warn(`[Translation Proxy] Upstream socket closed (${req.method} ${parsedReq.pathname}): ${err.message}; retrying once on a fresh connection`);
+                    sendAttempt(1, bodyBuffer);
+                    return;
+                }
+
+                console.error(`[Translation Proxy] Upstream error (${req.method} ${parsedReq.pathname}):`, err.message);
+                if (!res.headersSent) {
+                    res.writeHead(502, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        error: 'Translation Proxy upstream error',
+                        details: err.message
+                    }));
+                } else {
+                    res.destroy();
+                }
+            });
+
+            if (bodyBuffer.length > 0) {
+                proxyReq.write(bodyBuffer);
+            }
             proxyReq.end();
+        };
+
+        if (rawBodyBuffer !== null) {
+            sendAttempt(0, rawBodyBuffer);
+        } else if (req.method === 'GET' || req.method === 'HEAD') {
+            sendAttempt(0, Buffer.alloc(0));
         } else {
-            req.pipe(proxyReq, { end: true });
+            this._readRequestBuffer(req, res, (buf) => sendAttempt(0, buf));
         }
     }
 }
@@ -751,6 +838,7 @@ module.exports = {
     TranslationProxy,
     DEFAULT_PORT,
     DEFAULT_UPSTREAM,
+    isRetryableSocketError,
     isStreamGenerateContent,
     isGenerateContent,
     isFetchAvailableModels,
